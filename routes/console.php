@@ -48,3 +48,13 @@ Schedule::command('interacciones:alertar-inactividad-diaria')
 // Scheduler. ScpSoporteController::index() también lo dispara como respaldo (con caché de 1
 // hora, para no pagar la consulta en cada visita), por si el scheduler llegara a fallar.
 Schedule::command('soportes:cerrar-automatico')->hourly();
+
+// Calidad (gestión documental): avisos por correo de documentos por vencer (hitos 30, 7 y 0 días,
+// config documentos.alerta_vencimiento_hitos). Idempotente: cada hito se avisa una sola vez; si un
+// día no corre, al siguiente avisa el hito que corresponda. calidad:reindexar y
+// calidad:limpiar-huerfanos se corren a mano (ver docs/calidad/README.md).
+Schedule::command('calidad:alertas-vencimiento')
+    ->weekdays()
+    ->dailyAt('07:00')
+    ->timezone('America/Bogota')
+    ->withoutOverlapping();
