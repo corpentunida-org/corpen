@@ -25,3 +25,6 @@ yarn-error.log
 /.idea
 /.vscode
 .env.*
+
+# Volcados de base de datos (scripts/copia-bd.sh): tienen datos personales, nunca a git
+/respaldos/
