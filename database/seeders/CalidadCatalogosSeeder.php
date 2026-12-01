@@ -34,7 +34,7 @@ class CalidadCatalogosSeeder extends Seeder
     private const TIPOS = [
         'ACT' => 'Acta', 'CON' => 'Contrato', 'MAN' => 'Manual', 'PRO' => 'Procedimiento',
         'POL' => 'Política', 'INF' => 'Informe', 'CIR' => 'Circular', 'RES' => 'Resolución',
-        'FAC' => 'Factura', 'FOR' => 'Formato', 'OFI' => 'Oficio', 'OTR' => 'Otro',
+        'FAC' => 'Factura', 'FOR' => 'Formato', 'OFI' => 'Oficio', 'EST' => 'Estatutos', 'OTR' => 'Otro',
     ];
 
     /** codigo => [nombre, color Bootstrap, es_vigente, orden] */
