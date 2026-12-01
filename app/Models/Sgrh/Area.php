@@ -13,7 +13,8 @@ class Area extends Model
 {
     protected $table = 'sgrh_areas';
 
-    protected $fillable = ['nombre', 'descripcion', 'cargo_responsable_id', 'activo'];
+    // codigo: abreviatura del área (SIS, CON, TH…); la usa el radicado del módulo Calidad.
+    protected $fillable = ['nombre', 'codigo', 'descripcion', 'cargo_responsable_id', 'activo'];
 
     protected $casts = [
         'activo' => 'boolean',
@@ -30,5 +31,11 @@ class Area extends Model
     public function cargoResponsable()
     {
         return $this->belongsTo(Cargo::class, 'cargo_responsable_id');
+    }
+
+    /** Módulo Calidad: usuarios que pertenecen al área (con su rol en cal_area_usuario). */
+    public function calidadUsuarios()
+    {
+        return $this->hasMany(\App\Models\Calidad\AreaUsuario::class, 'area_id');
     }
 }

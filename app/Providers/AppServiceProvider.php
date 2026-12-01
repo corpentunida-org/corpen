@@ -17,7 +17,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        // Motor de búsqueda del módulo Calidad (cambiar aquí para migrar a Meilisearch/embeddings).
+        $this->app->bind(\App\Services\Calidad\Busqueda\BuscadorDocumentos::class, \App\Services\Calidad\Busqueda\BuscadorMysql::class);
     }
 
     public function boot(): void
@@ -32,6 +33,10 @@ class AppServiceProvider extends ServiceProvider
         Route::bind('tercero', function ($value) {
             return MaeTerceros::where('cod_ter', $value)->firstOrFail();
         });
+
+        // Módulo Calidad (gestión documental): policies explícitas.
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\Calidad\Documento::class, \App\Policies\Calidad\DocumentoPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\Calidad\Carpeta::class, \App\Policies\Calidad\CarpetaPolicy::class);
 
         Blade::if('candirect', function ($permiso) {
             return Auth::check() && Auth::user()->getDirectPermissions()->pluck('name')->contains($permiso);

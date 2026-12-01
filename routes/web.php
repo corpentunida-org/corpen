@@ -2417,3 +2417,76 @@ Route::prefix('sgrh')
     });
 // FIN MÓDULO SGRH
 
+// =========================================================================
+// MÓDULO CALIDAD · GESTIÓN DOCUMENTAL (prefijo /calidad, nombres calidad.*)
+// =========================================================================
+// Autorización: 'calidad.autorizacion' (App\Http\Middleware\CalidadAutorizacion) exige el permiso
+// de cada ruta según su mapa; lo no mapeado queda cerrado. Qué DOCUMENTOS ve cada quien lo deciden
+// la DocumentoPolicy y Documento::visiblesPara(). Permisos/roles: CalidadPermissionsSeeder.
+Route::middleware(['auth', 'calidad.autorizacion'])
+    ->prefix('calidad')
+    ->name('calidad.')
+    ->group(function () {
+        Route::get('/', \App\Http\Controllers\Calidad\InicioController::class)->name('inicio');
+
+        // Explorador y gestión de carpetas (calidad.acceder; qué puede hacer en cada carpeta lo decide CarpetaPolicy)
+        Route::get('explorador/{carpeta?}', [\App\Http\Controllers\Calidad\CarpetaController::class, 'explorar'])->name('carpetas.explorar');
+        Route::get('carpetas/{carpeta}/contenido', [\App\Http\Controllers\Calidad\CarpetaController::class, 'contenido'])->name('carpetas.contenido');
+        Route::post('carpetas', [\App\Http\Controllers\Calidad\CarpetaController::class, 'store'])->name('carpetas.store');
+        Route::patch('carpetas/{carpeta}', [\App\Http\Controllers\Calidad\CarpetaController::class, 'update'])->name('carpetas.update');
+        Route::patch('carpetas/{carpeta}/mover', [\App\Http\Controllers\Calidad\CarpetaController::class, 'mover'])->name('carpetas.mover');
+        Route::delete('carpetas/{carpeta}', [\App\Http\Controllers\Calidad\CarpetaController::class, 'destroy'])->name('carpetas.destroy');
+        Route::get('carpetas/{carpeta}/impacto-mover', [\App\Http\Controllers\Calidad\CarpetaController::class, 'impactoMover'])->name('carpetas.impacto-mover');
+
+        // Permisos por herencia de una carpeta o documento: panel, acceso efectivo, asignar/quitar y
+        // herencia. Exige «administrar» sobre el elemento (lo valida PermisoController con la Policy).
+        Route::controller(\App\Http\Controllers\Calidad\PermisoController::class)->prefix('permisos/{tipo}/{id}')->name('permisos.')
+            ->where(['tipo' => 'carpeta|documento', 'id' => '[0-9]+'])->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::post('/', 'store')->name('store');
+                Route::delete('{permiso}', 'destroy')->whereNumber('permiso')->name('destroy');
+                Route::post('romper', 'romper')->name('romper');
+                Route::post('restaurar', 'restaurar')->name('restaurar');
+            });
+
+        // Documentos: formulario de registro, ficha, edición, versiones. La DocumentoPolicy valida
+        // cada documento; vista previa y descarga además exigen URL firmada temporal.
+        Route::controller(\App\Http\Controllers\Calidad\DocumentoController::class)->prefix('documentos')->name('documentos.')->group(function () {
+            Route::get('nuevo', 'create')->name('create');
+            Route::post('analizar', 'analizarPdf')->name('analizar');
+            Route::get('etiquetas', 'etiquetas')->name('etiquetas');
+            Route::get('usuarios', 'buscarUsuarios')->name('buscar-usuarios');
+            Route::post('/', 'store')->name('store');
+            Route::get('{documento}', 'show')->whereNumber('documento')->name('show');
+            Route::get('{documento}/editar', 'edit')->whereNumber('documento')->name('edit');
+            Route::put('{documento}', 'update')->whereNumber('documento')->name('update');
+            Route::delete('{documento}', 'destroy')->whereNumber('documento')->name('destroy');
+            Route::post('{documento}/versiones', 'nuevaVersion')->whereNumber('documento')->name('nueva-version');
+            Route::post('{documento}/reindexar', 'reindexar')->whereNumber('documento')->name('reindexar');
+            Route::get('{documento}/versiones/{version}/vista', 'vistaPrevia')->middleware('signed')->name('vista-previa');
+            Route::get('{documento}/versiones/{version}/descargar', 'descargar')->middleware('signed')->name('descargar');
+        });
+
+        // Búsqueda rápida y avanzada (todo filtrado por Documento::visiblesPara)
+        Route::get('busqueda', [\App\Http\Controllers\Calidad\BusquedaController::class, 'index'])->name('busqueda.index');
+        Route::get('busqueda/sugerencias', [\App\Http\Controllers\Calidad\BusquedaController::class, 'sugerencias'])->name('busqueda.sugerencias');
+        Route::get('busqueda/exportar', [\App\Http\Controllers\Calidad\BusquedaController::class, 'exportar'])->name('busqueda.exportar');
+
+        // Configuración: catálogos (tipos, series, estados) y consulta de la auditoría
+        Route::controller(\App\Http\Controllers\Calidad\CatalogoController::class)->prefix('catalogos')->name('catalogos.')->group(function () {
+            Route::get('{catalogo?}', 'index')->whereIn('catalogo', ['tipos', 'series', 'estados'])->name('index');
+            Route::post('{catalogo}', 'store')->whereIn('catalogo', ['tipos', 'series', 'estados'])->name('store');
+            Route::put('{catalogo}/{id}', 'update')->whereIn('catalogo', ['tipos', 'series', 'estados'])->whereNumber('id')->name('update');
+            Route::delete('{catalogo}/{id}', 'destroy')->whereIn('catalogo', ['tipos', 'series', 'estados'])->whereNumber('id')->name('destroy');
+        });
+        Route::get('auditoria', [\App\Http\Controllers\Calidad\AuditoriaController::class, 'index'])->name('auditoria.index');
+
+        // Usuarios por área (rol consulta / editor / responsable) y código del área
+        Route::get('areas',[\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'index'])->name('areas.index');
+        Route::get('areas/buscar-usuarios', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'buscarUsuarios'])->name('areas.buscar-usuarios');
+        Route::post('areas/miembros', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'store'])->name('areas.miembros.store');
+        Route::patch('areas/miembros/{miembro}', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'update'])->name('areas.miembros.update');
+        Route::delete('areas/miembros/{miembro}', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'destroy'])->name('areas.miembros.destroy');
+        Route::patch('areas/{area}/codigo', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'actualizarCodigo'])->name('areas.codigo');
+    });
+// FIN MÓDULO CALIDAD
