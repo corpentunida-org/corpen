@@ -1,4 +1,7 @@
 * text=auto eol=lf
+# Los .cmd de Windows necesitan CRLF (con LF, cmd.exe falla en etiquetas y saltos).
+*.cmd text eol=crlf
+*.bat text eol=crlf
 
 *.blade.php diff=html
 *.css diff=css
