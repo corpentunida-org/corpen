@@ -1,25 +1,60 @@
 <x-base-layout>
-    <div class="task-index-wrapper exec-board" style="min-height: 100vh;">
+    <div class="task-index-wrapper exec-board pb-5" style="min-height: 100vh; background-color: #f8fafc;">
         <!-- ==========================================
-             HEADER DEL COMMAND CENTER (RESPONSIVE)
+             MENÚ SUPERIOR MINIMALISTA DEL MÓDULO ECM
              ========================================== -->
-        <header class="index-header mb-4 pb-3 border-bottom d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3">
-            <div class="header-titles">
-                <span class="system-tag text-uppercase fw-semibold d-inline-block mb-1" style="color: #475569; letter-spacing: 1px; font-size: 0.72rem;">
-                    <i class="fas fa-chart-line me-1"></i> BI &amp; Gobierno Documental
+        <nav aria-label="Navegación Módulo ECM" class="ecm-top-menubar d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-3 border-bottom no-print">
+            <div class="d-flex flex-wrap align-items-center gap-1">
+                <span class="fw-bold text-uppercase me-2 px-2 py-1 rounded bg-dark text-white" style="font-size: 0.68rem; letter-spacing: 0.8px;">
+                    ECM
                 </span>
-                <h1 class="main-title fw-bold mb-1" style="color: #0f172a; letter-spacing: -0.5px;">Tablero Estratégico ECM</h1>
-                <p class="main-subtitle text-muted mb-0" style="font-size: 0.84rem;">
-                    Haga clic en cualquier KPI o segmento gráfico para filtrar la tabla inferior ·
+
+                <a href="{{ route('asociados.dashboard') }}" class="ecm-nav-link {{ request()->routeIs('asociados.dashboard') ? 'active' : '' }}">
+                    Tablero
+                </a>
+                <a href="{{ route('asociados.maestro.index') }}" class="ecm-nav-link {{ request()->routeIs('asociados.maestro.index') ? 'active' : '' }}">
+                    Directorio
+                </a>
+                <a href="{{ route('asociados.ecm.index') }}" class="ecm-nav-link {{ request()->routeIs('asociados.ecm.*') ? 'active' : '' }}">
+                    Expedientes
+                </a>
+                @candirect('ecm.sincronizacionmasiva.index')
+                    <a href="{{ route('asociados.sincronizar.index') }}" class="ecm-nav-link {{ request()->routeIs('asociados.sincronizar.*') ? 'active' : '' }}">
+                        Sincronización
+                    </a>
+                @endcandirect
+            </div>
+
+            <a href="{{ route('asociados.maestro.create') }}" class="btn btn-sm btn-link text-decoration-none fw-semibold text-primary px-2 py-1" style="font-size: 0.78rem;">
+                <i class="bi bi-plus-lg me-1"></i>Nuevo Asociado
+            </a>
+        </nav>
+
+        <!-- ==========================================
+             CABECERA DEL COMMAND CENTER (SOBRIA)
+             ========================================== -->
+        <header class="bg-white border rounded-3 p-3 px-md-4 mb-4 shadow-none d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3" style="border-color: #e2e8f0 !important; border-top: 3px solid #0f172a !important;">
+            <div class="header-titles">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <span class="badge bg-light text-dark border text-uppercase fw-bold" style="font-size: 0.66rem; letter-spacing: 0.6px;">
+                        <i class="fas fa-chart-line me-1 text-secondary"></i> BI &amp; Gobierno Documental
+                    </span>
+                    <span class="text-muted small" style="font-size: 0.75rem;">
+                        ECM <span class="mx-1">/</span> <strong class="text-dark">Tablero Estratégico</strong>
+                    </span>
+                </div>
+                <h1 class="h4 fw-bold mb-1" style="color: #0f172a; letter-spacing: -0.4px;">Tablero Estratégico ECM</h1>
+                <p class="text-muted mb-0" style="font-size: 0.82rem;">
+                    Haga clic en cualquier KPI o segmento para filtrar la tabla inferior ·
                     <span class="d-none d-md-inline text-secondary fst-italic">Pase el cursor para ver su columna en <code>MaeAsociado</code>.</span>
                 </p>
             </div>
             <div class="header-actions d-flex flex-wrap gap-2 w-100 w-lg-auto justify-content-start justify-content-lg-end no-print">
-                <button type="button" id="btn-export-stats-pdf" class="btn-ghost-corporate shadow-sm" title="Abre todas las categorías y descarga el reporte estadístico en PDF">
+                <button type="button" id="btn-export-stats-pdf" class="btn btn-sm btn-light border text-dark fw-semibold px-3 py-2" style="font-size: 0.76rem;" title="Abre todas las categorías y descarga el reporte estadístico en PDF">
                     <i class="fas fa-file-pdf text-danger me-1"></i> <span>Exportar Estadísticas PDF</span>
                 </button>
-                <a href="{{ route('asociados.maestro.create') }}" class="btn-corporate-black shadow-sm">
-                    <i class="fas fa-folder-plus me-1"></i> <span>Nuevo Expediente</span>
+                <a href="{{ route('asociados.maestro.create') }}" class="btn btn-sm btn-dark fw-semibold px-3 py-2" style="font-size: 0.76rem;">
+                    <i class="fas fa-folder-plus me-1 text-info"></i> <span>Nuevo Expediente</span>
                 </a>
             </div>
         </header>
@@ -750,6 +785,27 @@
 
     <!-- ESTILOS EJECUTIVOS, ACORDEÓN, TOOLTIP Y PDF -->
     <style>
+        /* Barra superior plana y limpia */
+        .ecm-top-menubar .ecm-nav-link {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.35rem 0.65rem;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #64748b;
+            text-decoration: none;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .ecm-top-menubar .ecm-nav-link:hover {
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        .ecm-top-menubar .ecm-nav-link.active {
+            background-color: #0f172a;
+            color: #ffffff;
+        }
+
         .exec-board {
             background-color: #f8fafc !important;
         }
@@ -988,13 +1044,11 @@
         .pdf-export-mode .accordion-body {
             padding: 0.65rem !important;
         }
-        /* Grid 3 columnas x 2 filas por categoría */
         .pdf-export-mode .row-cols-xl-6 > * {
             flex: 0 0 auto !important;
             width: 33.333333% !important;
             max-width: 33.333333% !important;
         }
-        /* Evitar textos truncados con puntos suspensivos en el PDF */
         .pdf-export-mode .text-truncate,
         .pdf-export-mode .kpi-exec-label,
         .pdf-export-mode .kpi-exec-foot,
@@ -1007,7 +1061,6 @@
             padding: 0.5rem 0.7rem !important;
             border-color: #cbd5e1 !important;
         }
-        /* Gráficas en matriz 2x2 */
         .pdf-export-mode .pdf-charts-row {
             display: flex !important;
             flex-wrap: wrap !important;
@@ -1092,10 +1145,8 @@
             Chart.defaults.font.family = "'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
             Chart.defaults.color = '#64748b';
 
-            // Apunta directamente a la ruta única del tablero (asociados.dashboard)
             const filterEndpoint = @json(route('asociados.dashboard'));
 
-            // Estado global unificado para KPIs y Gráficas
             const filterState = {
                 kpi: null,
                 valor: null,
@@ -1297,7 +1348,6 @@
                 cargarTablaFiltrada(false);
             });
 
-            // Disparo unificado al hacer clic en cualquier KPI o barra
             function activarFiltroUnificado(kpi, valor, titulo) {
                 const valorNorm = valor || null;
                 if (filterState.kpi === kpi && (filterState.valor || null) === valorNorm) {
@@ -1323,7 +1373,6 @@
                 });
             });
 
-            // Buscador con debounce sobre el filtro activo
             let searchDebounce = null;
             searchInputEl.addEventListener('input', function () {
                 clearTimeout(searchDebounce);
@@ -1358,7 +1407,6 @@
             const ministerialColors = ['#0f172a', '#475569', '#059669', '#94a3b8', '#cbd5e1', '#334155', '#0284c7', '#7c3aed', '#e11d48', '#d97706'];
             const licenciasColors   = ['#1e293b', '#059669', '#64748b', '#d97706', '#cbd5e1', '#475569', '#0284c7'];
 
-            // 1. Gráfica Especificación Ministerial (clic por segmento)
             const ministerialData = @json($especificaciones);
             const ministerialCanvas = document.getElementById('ministerialChart');
             if (ministerialCanvas && Object.keys(ministerialData).length > 0) {
@@ -1398,7 +1446,6 @@
                 });
             }
 
-            // 2. Gráfica Licencias Pastorales (clic por segmento)
             const licenciasData = @json($licencias);
             const licenciasCanvas = document.getElementById('licenciasChart');
             if (licenciasCanvas && Object.keys(licenciasData).length > 0) {
@@ -1446,7 +1493,6 @@
                 });
             }
 
-            // Helper: Renderiza un gráfico Chart.js en un canvas offscreen de 440x215 con leyenda ajustada
             function renderOffscreenDoughnutDataUrl(dataObj, colors, width = 440, height = 215) {
                 const keys = Object.keys(dataObj || {});
                 if (keys.length === 0) return null;
@@ -1505,7 +1551,6 @@
                 return dataUrl;
             }
 
-            // 3. Exportar Sección Estadística a PDF mediante Clon Aislado en (0,0) del Body
             const exportPdfBtn = document.getElementById('btn-export-stats-pdf');
             if (exportPdfBtn) {
                 exportPdfBtn.addEventListener('click', async function () {
@@ -1517,12 +1562,10 @@
                     let sandbox = null;
 
                     try {
-                        // 1. Clonar la sección completa para no tocar ni desplazar la UI real ni sufrir el offset del sidebar
                         const clone = statsSection.cloneNode(true);
                         clone.removeAttribute('id');
                         clone.classList.add('pdf-export-mode');
 
-                        // 2. Reemplazar los canvas dentro del clon por imágenes PNG nítidas generadas offscreen
                         const chartConfigs = [
                             { canvasId: 'ministerialChart', data: ministerialData, colors: ministerialColors },
                             { canvasId: 'licenciasChart',   data: licenciasData,   colors: licenciasColors }
@@ -1544,7 +1587,6 @@
                             }
                         });
 
-                        // 3. Montar el clon en un sandbox pegado exactamente a left:0, top:0 del body
                         sandbox = document.createElement('div');
                         sandbox.className = 'pdf-sandbox-wrapper';
                         sandbox.appendChild(clone);
@@ -1589,7 +1631,6 @@
                 });
             }
 
-            // 4. Smart Tooltip Anti-Desbordamiento (Viewport Clamping en 4 bordes)
             const fieldTooltip = document.getElementById('kpi-field-tooltip');
             const fieldCodeEl  = document.getElementById('kpi-field-code');
             const fieldDescEl  = document.getElementById('kpi-field-desc');
@@ -1660,7 +1701,6 @@
                 });
             });
 
-            // 5. Tarjeta Preview del Expediente Físico
             const previewCard = document.getElementById('archive-preview-card');
 
             tableBodyEl.addEventListener('mouseover', function (e) {
