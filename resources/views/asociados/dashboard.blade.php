@@ -10,8 +10,8 @@
                 </span>
                 <h1 class="main-title fw-bold mb-1" style="color: #0f172a; letter-spacing: -0.5px;">Tablero Estratégico ECM</h1>
                 <p class="main-subtitle text-muted mb-0" style="font-size: 0.84rem;">
-                    Indicadores ministeriales, trazabilidad digital y auditoría topográfica.
-                    <span class="d-none d-md-inline text-secondary fst-italic"> · Pase el cursor sobre cualquier KPI para ver su columna en <code>MaeAsociado</code>.</span>
+                    Haga clic en cualquier KPI o segmento gráfico para filtrar la tabla inferior ·
+                    <span class="d-none d-md-inline text-secondary fst-italic">Pase el cursor para ver su columna en <code>MaeAsociado</code>.</span>
                 </p>
             </div>
             <div class="header-actions d-flex flex-wrap gap-2 w-100 w-lg-auto justify-content-start justify-content-lg-end no-print">
@@ -44,7 +44,6 @@
              SECCIÓN ESTADÍSTICA EXPORTABLE A PDF (ACORDEÓN EXCLUSIVO)
              ===================================================================== -->
         <section id="seccion-estadistica-pdf" class="mb-4">
-            <!-- Encabezado exclusivo visible al exportar PDF -->
             <div class="pdf-only-header d-none mb-3 pb-2 border-bottom">
                 <div class="d-flex justify-content-between align-items-center">
                     <div>
@@ -61,7 +60,7 @@
             <div class="accordion exec-accordion" id="kpiCategoriesAccordion">
 
                 <!-- ==========================================
-                     CATEGORÍA 01: POBLACIÓN Y ESTATUS MINISTERIAL (ÚNICA DESPLEGADA AL INICIO)
+                     CATEGORÍA 01: POBLACIÓN Y ESTATUS MINISTERIAL
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat01">
@@ -78,49 +77,43 @@
                             <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
                                 <!-- 1. Población Total -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.maestro.index') }}" class="kpi-exec-link">
-                                        <div class="kpi-exec" data-campos="id" data-desc="Conteo total de expedientes en mae_asociados">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label">Población Total</span>
-                                                <span class="kpi-exec-tag">100%</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($total) }}</div>
-                                            <div class="kpi-exec-foot">Registros en directorio</div>
+                                    <div class="kpi-exec kpi-clickable" data-kpi="total" data-kpi-title="Población Total" data-campos="id" data-desc="Clic para listar todo el directorio en la tabla inferior">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label">Población Total</span>
+                                            <span class="kpi-exec-tag">100%</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($total) }}</div>
+                                        <div class="kpi-exec-foot">Registros en directorio</div>
+                                    </div>
                                 </div>
 
                                 <!-- 2. Expedientes Activos -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.maestro.index', ['filter' => 'activos']) }}" class="kpi-exec-link">
-                                        <div class="kpi-exec accent-emerald" data-campos="estado" data-desc="Registros con estado Activo o Vigente">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label">Estado Activo</span>
-                                                <span class="kpi-exec-tag tag-emerald">{{ $pct($activosCount) }}%</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($activosCount) }}</div>
-                                            <div class="kpi-exec-foot">Activo / Vigente</div>
+                                    <div class="kpi-exec accent-emerald kpi-clickable" data-kpi="activos" data-kpi-title="Estado Activo" data-campos="estado" data-desc="Clic para filtrar asociados Activos / Vigentes">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label">Estado Activo</span>
+                                            <span class="kpi-exec-tag tag-emerald">{{ $pct($activosCount) }}%</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($activosCount) }}</div>
+                                        <div class="kpi-exec-foot">Activo / Vigente</div>
+                                    </div>
                                 </div>
 
                                 <!-- 3. Inactivos / Retirados -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.maestro.index', ['filter' => 'inactivos']) }}" class="kpi-exec-link">
-                                        <div class="kpi-exec accent-rose" data-campos="estado" data-desc="Registros con estado Inactivo, Retirado o Suspendido">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label">Inactivos / Ret.</span>
-                                                <span class="kpi-exec-tag tag-rose">{{ $pct($inactivosCount) }}%</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($inactivosCount) }}</div>
-                                            <div class="kpi-exec-foot">Inactivo / Retirado / Susp.</div>
+                                    <div class="kpi-exec accent-rose kpi-clickable" data-kpi="inactivos" data-kpi-title="Inactivos / Retirados" data-campos="estado" data-desc="Clic para filtrar asociados Inactivos, Retirados o Suspendidos">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label">Inactivos / Ret.</span>
+                                            <span class="kpi-exec-tag tag-rose">{{ $pct($inactivosCount) }}%</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($inactivosCount) }}</div>
+                                        <div class="kpi-exec-foot">Inactivo / Retirado / Susp.</div>
+                                    </div>
                                 </div>
 
                                 <!-- 4. Pastor Activo -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="estado_pastor" data-desc="Estatus ministerial activo en ejercicio">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="pastor_activo" data-kpi-title="Pastor Activo" data-campos="estado_pastor" data-desc="Clic para filtrar asociados con estado_pastor Activo">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Pastor Activo</span>
                                             <span class="kpi-exec-tag">{{ $pct($pastorActivoCount) }}%</span>
@@ -132,7 +125,7 @@
 
                                 <!-- 5. Especificación Principal -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="especificacion" data-desc="Clasificación o cargo ministerial predominante">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="especificacion" data-kpi-valor="{{ $topEspecLabel }}" data-kpi-title="Rol: {{ $topEspecLabel }}" data-campos="especificacion" data-desc="Clic para filtrar asociados con rol {{ $topEspecLabel }}">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Rol Mayoritario</span>
                                             <span class="kpi-exec-tag">{{ $pct($topEspecVal) }}%</span>
@@ -144,7 +137,7 @@
 
                                 <!-- 6. Con Licencia Pastoral -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="licencia" data-desc="Asociados con tipo de licencia pastoral asignada">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_licencia" data-kpi-title="Con Licencia Pastoral" data-campos="licencia" data-desc="Clic para filtrar asociados con licencia pastoral asignada">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Con Licencia</span>
                                             <span class="kpi-exec-tag">{{ $pct($conLicenciaCount) }}%</span>
@@ -159,7 +152,7 @@
                 </div>
 
                 <!-- ==========================================
-                     CATEGORÍA 02: DEMOGRAFÍA, NÚCLEO FAMILIAR Y COBERTURA (INICIA CONTRAÍDA)
+                     CATEGORÍA 02: DEMOGRAFÍA, NÚCLEO FAMILIAR Y COBERTURA
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat02">
@@ -176,7 +169,7 @@
                             <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
                                 <!-- 7. Con Cónyuge Registrado -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="cedula_esposa, nombre_esposa" data-desc="Expedientes con documento de cónyuge registrado">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_conyuge" data-kpi-title="Con Cónyuge Registrado" data-campos="cedula_esposa, nombre_esposa" data-desc="Clic para filtrar expedientes con cédula de cónyuge">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Con Cónyuge</span>
                                             <span class="kpi-exec-tag">{{ $pct($conConyugeCount) }}%</span>
@@ -188,7 +181,7 @@
 
                                 <!-- 8. Estado Civil Principal -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="estado_civil" data-desc="Estado civil con mayor frecuencia en el directorio">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="estado_civil" data-kpi-valor="{{ $topCivilLabel }}" data-kpi-title="Estado Civil: {{ $topCivilLabel }}" data-campos="estado_civil" data-desc="Clic para filtrar asociados con estado civil {{ $topCivilLabel }}">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Estado Civil Top</span>
                                             <span class="kpi-exec-tag">{{ $pct($topCivilVal) }}%</span>
@@ -200,7 +193,7 @@
 
                                 <!-- 9. Edad Promedio -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="fecha_nacimiento" data-desc="Promedio de edad calculado desde fecha_nacimiento">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_nacimiento" data-kpi-title="Con Fecha de Nacimiento" data-campos="fecha_nacimiento" data-desc="Clic para ver asociados con fecha de nacimiento registrada">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Edad Promedio</span>
                                             <span class="kpi-exec-tag">Años</span>
@@ -212,7 +205,7 @@
 
                                 <!-- 10. Antigüedad Ministerial -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="fecha_afiliacion" data-desc="Promedio de años desde fecha_afiliacion">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_afiliacion" data-kpi-title="Con Fecha de Afiliación" data-campos="fecha_afiliacion" data-desc="Clic para ver asociados con fecha de afiliación registrada">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Antigüedad Prom.</span>
                                             <span class="kpi-exec-tag">Años</span>
@@ -224,7 +217,7 @@
 
                                 <!-- 11. Distritos / Ciudades -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="distrito_actual, ciudad_distrito, iglesia_actual" data-desc="Distritos, ciudades y congregaciones únicas activas">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_distrito" data-kpi-title="Con Distrito Asignado" data-campos="distrito_actual, ciudad_distrito, iglesia_actual" data-desc="Clic para filtrar expedientes con distrito asignado">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Distritos / Ciudades</span>
                                             <span class="kpi-exec-tag">Geo</span>
@@ -236,7 +229,7 @@
 
                                 <!-- 12. Contactabilidad Digital -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="whatsapp, correo_pastor, celular_pastor" data-desc="Cobertura de WhatsApp y correo electrónico del pastor">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_contacto" data-kpi-title="Con WhatsApp o Correo" data-campos="whatsapp, correo_pastor, celular_pastor" data-desc="Clic para filtrar expedientes con WhatsApp o correo registrado">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">WhatsApp / Email</span>
                                             <span class="kpi-exec-tag">{{ $pct($conWhatsappCount) }}%</span>
@@ -251,7 +244,7 @@
                 </div>
 
                 <!-- ==========================================
-                     CATEGORÍA 03: TRAZABILIDAD DIGITAL Y AUDITORÍA ECM (INICIA CONTRAÍDA)
+                     CATEGORÍA 03: TRAZABILIDAD DIGITAL Y AUDITORÍA ECM
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat03">
@@ -268,66 +261,58 @@
                             <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
                                 <!-- 13. Escaneados -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.ecm.index') }}" class="kpi-exec-link">
-                                        <div class="kpi-exec" data-campos="escaneado" data-desc="Expedientes marcados como escaneados (true / Sí)">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label">Escaneados</span>
-                                                <span class="kpi-exec-tag">{{ $pct($escaneadosCount) }}%</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($escaneadosCount) }}</div>
-                                            <div class="kpi-exec-foot">{{ number_format($pendientesEscaneo) }} sin escanear</div>
+                                    <div class="kpi-exec kpi-clickable" data-kpi="escaneados" data-kpi-title="Escaneados" data-campos="escaneado" data-desc="Clic para filtrar expedientes escaneados">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label">Escaneados</span>
+                                            <span class="kpi-exec-tag">{{ $pct($escaneadosCount) }}%</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($escaneadosCount) }}</div>
+                                        <div class="kpi-exec-foot">{{ number_format($pendientesEscaneo) }} sin escanear</div>
+                                    </div>
                                 </div>
 
                                 <!-- 14. Cargados ECM -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.ecm.index', ['estado_digitalizacion' => '1']) }}" class="kpi-exec-link">
-                                        <div class="kpi-exec accent-slate" data-campos="cargado_ecm" data-desc="Expedientes subidos a la plataforma ECM">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label">Cargados ECM</span>
-                                                <span class="kpi-exec-tag">{{ $pct($cargadosEcmCount) }}%</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($cargadosEcmCount) }}</div>
-                                            <div class="kpi-exec-foot">{{ number_format($pendientesCargaEcm) }} sin cargar</div>
+                                    <div class="kpi-exec accent-slate kpi-clickable" data-kpi="cargados_ecm" data-kpi-title="Cargados en ECM" data-campos="cargado_ecm" data-desc="Clic para filtrar expedientes cargados en plataforma ECM">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label">Cargados ECM</span>
+                                            <span class="kpi-exec-tag">{{ $pct($cargadosEcmCount) }}%</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($cargadosEcmCount) }}</div>
+                                        <div class="kpi-exec-foot">{{ number_format($pendientesCargaEcm) }} sin cargar</div>
+                                    </div>
                                 </div>
 
                                 <!-- 15. Validado Archivo -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.ecm.index') }}" class="kpi-exec-link">
-                                        <div class="kpi-exec accent-emerald" data-campos="validado_archivo, cargado_ecm" data-desc="Auditoría documental aprobada en archivo">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label fw-bold" style="color: #0f172a;">Validado Archivo</span>
-                                                <span class="kpi-exec-tag tag-emerald">{{ $pct($validadosArchivoCount) }}%</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($validadosArchivoCount) }}</div>
-                                            <div class="progress my-1" style="height: 3px; background: #e2e8f0;">
-                                                <div class="progress-bar" style="width: {{ $pct($validadosArchivoCount) }}%; background-color: #059669;"></div>
-                                            </div>
-                                            <div class="kpi-exec-foot">{{ number_format($pendientesValidarArchivo) }} cargados por validar</div>
+                                    <div class="kpi-exec accent-emerald kpi-clickable" data-kpi="validado_archivo" data-kpi-title="Validado Archivo" data-campos="validado_archivo, cargado_ecm" data-desc="Clic para filtrar expedientes validados por archivo">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label fw-bold" style="color: #0f172a;">Validado Archivo</span>
+                                            <span class="kpi-exec-tag tag-emerald">{{ $pct($validadosArchivoCount) }}%</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($validadosArchivoCount) }}</div>
+                                        <div class="progress my-1" style="height: 3px; background: #e2e8f0;">
+                                            <div class="progress-bar" style="width: {{ $pct($validadosArchivoCount) }}%; background-color: #059669;"></div>
+                                        </div>
+                                        <div class="kpi-exec-foot">{{ number_format($pendientesValidarArchivo) }} cargados por validar</div>
+                                    </div>
                                 </div>
 
                                 <!-- 16. Pendientes Validación ECM -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.ecm.index', ['estado_digitalizacion' => '1']) }}" class="kpi-exec-link">
-                                        <div class="kpi-exec accent-amber" data-campos="validado_archivo, cargado_ecm" data-desc="Cargados en ECM con validado_archivo pendiente">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label">Por Validar ECM</span>
-                                                <span class="kpi-exec-tag tag-amber">Cola</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($pendientesValidarArchivo) }}</div>
-                                            <div class="kpi-exec-foot">Subidos sin aprobación</div>
+                                    <div class="kpi-exec accent-amber kpi-clickable" data-kpi="por_validar_ecm" data-kpi-title="Por Validar en ECM" data-campos="validado_archivo, cargado_ecm" data-desc="Clic para filtrar expedientes cargados sin validación">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label">Por Validar ECM</span>
+                                            <span class="kpi-exec-tag tag-amber">Cola</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($pendientesValidarArchivo) }}</div>
+                                        <div class="kpi-exec-foot">Subidos sin aprobación</div>
+                                    </div>
                                 </div>
 
                                 <!-- 17. Con Link ECM -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="ubicacion_ecm_link" data-desc="Expedientes con URL directa al repositorio ECM">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_link_ecm" data-kpi-title="Con Link ECM" data-campos="ubicacion_ecm_link" data-desc="Clic para filtrar expedientes con URL directa al ECM">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Con Link ECM</span>
                                             <span class="kpi-exec-tag">{{ $pct($conLinkEcmCount) }}%</span>
@@ -339,7 +324,7 @@
 
                                 <!-- 18. Expedientes 100% Completos -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="doc_formulario_afiliacion, doc_autorizacion_datos, doc_cedula_pastor, doc_cedula_esposa, doc_licencia_pastoral, doc_registro_matrimonio, doc_id_hijos" data-desc="Expedientes con los 7 anexos en estado Entregado">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="soportes_completos" data-kpi-title="7/7 Soportes Entregados" data-campos="doc_formulario_afiliacion, doc_autorizacion_datos, doc_cedula_pastor, doc_cedula_esposa, doc_licencia_pastoral, doc_registro_matrimonio, doc_id_hijos" data-desc="Clic para filtrar expedientes con los 7 anexos entregados">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">7/7 Soportes OK</span>
                                             <span class="kpi-exec-tag">{{ $pct($expedientes100Completos) }}%</span>
@@ -354,7 +339,7 @@
                 </div>
 
                 <!-- ==========================================
-                     CATEGORÍA 04: ARCHIVO FÍSICO, CUSTODIA Y TOPOGRAFÍA (INICIA CONTRAÍDA)
+                     CATEGORÍA 04: ARCHIVO FÍSICO, CUSTODIA Y TOPOGRAFÍA
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat04">
@@ -371,7 +356,7 @@
                             <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
                                 <!-- 19. Radicados -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="radicado" data-desc="Expedientes con código de radicado asignado">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="radicados" data-kpi-title="Expedientes Radicados" data-campos="radicado" data-desc="Clic para filtrar expedientes con código de radicado">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Radicados</span>
                                             <span class="kpi-exec-tag">{{ $pct($radicadosCount) }}%</span>
@@ -383,21 +368,19 @@
 
                                 <!-- 20. Sin Radicar -->
                                 <div class="col">
-                                    <a href="{{ route('asociados.maestro.index', ['filter' => 'pendientes']) }}" class="kpi-exec-link">
-                                        <div class="kpi-exec accent-rose" data-campos="radicado" data-desc="Expedientes sin código de radicado físico">
-                                            <div class="kpi-exec-head">
-                                                <span class="kpi-exec-label">Sin Radicar</span>
-                                                <span class="kpi-exec-tag tag-rose">{{ $pct($pendientesRadicado) }}%</span>
-                                            </div>
-                                            <div class="kpi-exec-val">{{ number_format($pendientesRadicado) }}</div>
-                                            <div class="kpi-exec-foot">Sin código de archivo</div>
+                                    <div class="kpi-exec accent-rose kpi-clickable" data-kpi="sin_radicar" data-kpi-title="Sin Radicar" data-campos="radicado" data-desc="Clic para filtrar expedientes pendientes de radicado">
+                                        <div class="kpi-exec-head">
+                                            <span class="kpi-exec-label">Sin Radicar</span>
+                                            <span class="kpi-exec-tag tag-rose">{{ $pct($pendientesRadicado) }}%</span>
                                         </div>
-                                    </a>
+                                        <div class="kpi-exec-val">{{ number_format($pendientesRadicado) }}</div>
+                                        <div class="kpi-exec-foot">Sin código de archivo</div>
+                                    </div>
                                 </div>
 
                                 <!-- 21. Con Ubicación Carpeta -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="ubicacion_carpeta" data-desc="Expedientes con signatura topográfica de carpeta">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_carpeta" data-kpi-title="Con Ubicación de Carpeta" data-campos="ubicacion_carpeta" data-desc="Clic para filtrar expedientes con carpeta asignada">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Con Carpeta</span>
                                             <span class="kpi-exec-tag">{{ $pct($conCarpetaCount) }}%</span>
@@ -409,7 +392,7 @@
 
                                 <!-- 22. Folios Totales -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="cantidad_folios" data-desc="Sumatoria total de folios físicos inventariados">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_folios" data-kpi-title="Con Folios Inventariados" data-campos="cantidad_folios" data-desc="Clic para filtrar expedientes con folios registrados">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Folios Totales</span>
                                             <span class="kpi-exec-tag">Físico</span>
@@ -421,7 +404,7 @@
 
                                 <!-- 23. Cajas en Custodia -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="numero_caja, custodia_actual" data-desc="Total de cajas distintas registradas en archivo">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_caja" data-kpi-title="Con Caja Asignada" data-campos="numero_caja, custodia_actual" data-desc="Clic para filtrar expedientes ubicados en caja">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Cajas Archivo</span>
                                             <span class="kpi-exec-tag">Unid.</span>
@@ -431,9 +414,9 @@
                                     </div>
                                 </div>
 
-                                <!-- 24. Conservación Óptima / Novedades -->
+                                <!-- 24. Conservación Óptima -->
                                 <div class="col">
-                                    <div class="kpi-exec" data-campos="estado_conservacion, observaciones_archivo" data-desc="Expedientes con estado de conservación Bueno">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="estado_bueno" data-kpi-title="Conservación: Bueno" data-campos="estado_conservacion, observaciones_archivo" data-desc="Clic para filtrar expedientes en buen estado de conservación">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Estado Bueno</span>
                                             <span class="kpi-exec-tag">{{ $pct($conservacionBuenaCount) }}%</span>
@@ -448,29 +431,29 @@
                 </div>
 
                 <!-- ==========================================
-                     CATEGORÍA 05: ANÁLISIS GRÁFICO Y SOPORTES DOCUMENTALES (INICIA CONTRAÍDA)
+                     CATEGORÍA 05: ANÁLISIS GRÁFICO INTERACTIVO Y SOPORTES
                      ========================================== -->
-                <div class="accordion-item exec-acc-item">
+                <div class="accordion-item exec-acc-item" id="pdf-charts-block">
                     <h2 class="accordion-header" id="headingCat05">
                         <button class="accordion-button exec-acc-btn collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCat05" aria-expanded="false" aria-controls="collapseCat05">
                             <span class="exec-acc-num">05</span>
                             <span class="exec-acc-title">Distribución Analítica y Completitud Documental</span>
                             <span class="exec-acc-summary ms-auto me-3 d-none d-sm-inline">
-                                Gráficas · Embudo ECM · 7 Anexos
+                                Clic en cualquier anillo o barra para filtrar · Embudo ECM · 7 Anexos
                             </span>
                         </button>
                     </h2>
                     <div id="collapseCat05" class="accordion-collapse collapse" aria-labelledby="headingCat05" data-bs-parent="#kpiCategoriesAccordion">
                         <div class="accordion-body p-3">
-                            <div class="row g-3">
+                            <div class="row g-3 pdf-charts-row">
                                 <!-- Gráfica 1: Especificación Ministerial -->
-                                <div class="col-12 col-md-6 col-xl-3">
-                                    <div class="card border shadow-none h-100 rounded-3" style="border-color: #e2e8f0 !important;" data-campos="especificacion" data-desc="Distribución por rol ministerial">
+                                <div class="col-12 col-md-6 col-xl-3 pdf-chart-col">
+                                    <div class="card border shadow-none h-100 rounded-3" style="border-color: #e2e8f0 !important;" data-campos="especificacion" data-desc="Clic en un segmento del anillo para filtrar este rol en la tabla inferior">
                                         <div class="card-header bg-white border-bottom py-2 px-3 d-flex justify-content-between align-items-center">
                                             <h6 class="fw-bold text-uppercase mb-0" style="font-size: 0.7rem; color: #334155; letter-spacing: 0.5px;">Rol Ministerial</h6>
-                                            <span class="text-muted" style="font-size: 0.65rem;">especificacion</span>
+                                            <span class="badge bg-light text-secondary border pdf-hide-badge" style="font-size: 0.62rem;">Interactivo</span>
                                         </div>
-                                        <div class="card-body px-3 pb-3 pt-2 d-flex justify-content-center align-items-center" style="position: relative; height: 235px;">
+                                        <div class="card-body px-3 pb-3 pt-2 d-flex justify-content-center align-items-center chart-box-wrap" style="position: relative; height: 245px; cursor: pointer;">
                                             @if(empty($especificaciones))
                                                 <span class="text-muted small">Sin datos suficientes</span>
                                             @else
@@ -481,13 +464,13 @@
                                 </div>
 
                                 <!-- Gráfica 2: Licencias Pastorales -->
-                                <div class="col-12 col-md-6 col-xl-3">
-                                    <div class="card border shadow-none h-100 rounded-3" style="border-color: #e2e8f0 !important;" data-campos="licencia" data-desc="Distribución por tipo de licencia pastoral">
+                                <div class="col-12 col-md-6 col-xl-3 pdf-chart-col">
+                                    <div class="card border shadow-none h-100 rounded-3" style="border-color: #e2e8f0 !important;" data-campos="licencia" data-desc="Clic en un segmento del anillo para filtrar esta licencia en la tabla inferior">
                                         <div class="card-header bg-white border-bottom py-2 px-3 d-flex justify-content-between align-items-center">
                                             <h6 class="fw-bold text-uppercase mb-0" style="font-size: 0.7rem; color: #334155; letter-spacing: 0.5px;">Licencias Pastorales</h6>
-                                            <span class="text-muted" style="font-size: 0.65rem;">licencia</span>
+                                            <span class="badge bg-light text-secondary border pdf-hide-badge" style="font-size: 0.62rem;">Interactivo</span>
                                         </div>
-                                        <div class="card-body px-3 pb-3 pt-2 d-flex justify-content-center align-items-center" style="position: relative; height: 235px;">
+                                        <div class="card-body px-3 pb-3 pt-2 d-flex justify-content-center align-items-center chart-box-wrap" style="position: relative; height: 245px; cursor: pointer;">
                                             @if(empty($licencias))
                                                 <span class="text-muted small">Sin datos suficientes</span>
                                             @else
@@ -498,11 +481,11 @@
                                 </div>
 
                                 <!-- Embudo ECM + Conservación -->
-                                <div class="col-12 col-md-6 col-xl-3">
+                                <div class="col-12 col-md-6 col-xl-3 pdf-chart-col">
                                     <div class="card border shadow-none h-100 rounded-3" style="border-color: #e2e8f0 !important;">
                                         <div class="card-header bg-white border-bottom py-2 px-3 d-flex justify-content-between align-items-center">
                                             <h6 class="fw-bold text-uppercase mb-0" style="font-size: 0.7rem; color: #334155; letter-spacing: 0.5px;">Embudo ECM</h6>
-                                            <span class="text-muted" style="font-size: 0.65rem;">Pipeline</span>
+                                            <span class="text-muted pdf-hide-badge" style="font-size: 0.65rem;">Interactivo</span>
                                         </div>
                                         <div class="card-body p-3 d-flex flex-column justify-content-between">
                                             @php
@@ -512,7 +495,7 @@
                                             @endphp
 
                                             <div>
-                                                <div class="mb-3 kpi-inspectable" data-campos="escaneado" data-desc="Fase 1: Digitalización física">
+                                                <div class="mb-3 kpi-inspectable kpi-clickable" data-kpi="escaneados" data-kpi-title="Embudo: Escaneados" data-campos="escaneado" data-desc="Clic para filtrar expedientes escaneados">
                                                     <div class="d-flex justify-content-between mb-1" style="font-size: 0.76rem;">
                                                         <span class="fw-semibold text-dark">1. Escaneados</span>
                                                         <span class="fw-bold text-secondary">{{ number_format($ecmPipeline['escaneados']) }} ({{ $pEscaneado }}%)</span>
@@ -522,7 +505,7 @@
                                                     </div>
                                                 </div>
 
-                                                <div class="mb-3 kpi-inspectable" data-campos="cargado_ecm" data-desc="Fase 2: Carga en plataforma ECM">
+                                                <div class="mb-3 kpi-inspectable kpi-clickable" data-kpi="cargados_ecm" data-kpi-title="Embudo: Plataforma ECM" data-campos="cargado_ecm" data-desc="Clic para filtrar expedientes cargados en ECM">
                                                     <div class="d-flex justify-content-between mb-1" style="font-size: 0.76rem;">
                                                         <span class="fw-semibold text-dark">2. Plataforma ECM</span>
                                                         <span class="fw-bold" style="color: #0f172a;">{{ number_format($ecmPipeline['cargados']) }} ({{ $pCargado }}%)</span>
@@ -532,7 +515,7 @@
                                                     </div>
                                                 </div>
 
-                                                <div class="mb-2 kpi-inspectable" data-campos="validado_archivo" data-desc="Fase 3: Control de calidad aprobado">
+                                                <div class="mb-2 kpi-inspectable kpi-clickable" data-kpi="validado_archivo" data-kpi-title="Embudo: Validado Archivo" data-campos="validado_archivo" data-desc="Clic para filtrar expedientes validados en archivo">
                                                     <div class="d-flex justify-content-between mb-1" style="font-size: 0.76rem;">
                                                         <span class="fw-semibold text-dark">3. Validado Archivo</span>
                                                         <span class="fw-bold" style="color: #059669;">{{ number_format($ecmPipeline['validados']) }} ({{ $pValidado }}%)</span>
@@ -555,19 +538,19 @@
                                 </div>
 
                                 <!-- Completitud de Soportes Documentales (7 Anexos) -->
-                                <div class="col-12 col-md-6 col-xl-3">
+                                <div class="col-12 col-md-6 col-xl-3 pdf-chart-col">
                                     <div class="card border shadow-none h-100 rounded-3" style="border-color: #e2e8f0 !important;">
                                         <div class="card-header bg-white border-bottom py-2 px-3 d-flex justify-content-between align-items-center">
                                             <h6 class="fw-bold text-uppercase mb-0" style="font-size: 0.7rem; color: #334155; letter-spacing: 0.5px;">Soportes Entregados</h6>
-                                            <span class="text-muted" style="font-size: 0.65rem;">7 Anexos</span>
+                                            <span class="text-muted pdf-hide-badge" style="font-size: 0.65rem;">Interactivo</span>
                                         </div>
                                         <div class="card-body p-3">
                                             @foreach($anexosStats as $docNombre => $docInfo)
                                                 @php $pDoc = $pct($docInfo['ok']); @endphp
-                                                <div class="mb-2 kpi-inspectable" data-campos="{{ $docInfo['campo'] }}" data-desc="Anexo: {{ $docNombre }} (Entregado)">
+                                                <div class="mb-2 kpi-inspectable kpi-clickable" data-kpi="anexo_entregado" data-kpi-valor="{{ $docInfo['campo'] }}" data-kpi-title="Soporte: {{ $docNombre }}" data-campos="{{ $docInfo['campo'] }}" data-desc="Clic para filtrar asociados con {{ $docNombre }} entregado">
                                                     <div class="d-flex justify-content-between" style="font-size: 0.73rem;">
                                                         <span class="text-dark text-truncate pe-2">{{ $docNombre }}</span>
-                                                        <span class="fw-semibold text-muted" style="font-variant-numeric: tabular-nums;">{{ $docInfo['ok'] }}/{{ $total }} ({{ $pDoc }}%)</span>
+                                                        <span class="fw-semibold text-muted text-nowrap" style="font-variant-numeric: tabular-nums;">{{ $docInfo['ok'] }}/{{ $total }} ({{ $pDoc }}%)</span>
                                                     </div>
                                                     <div class="progress" style="height: 4px; background-color: #f1f5f9;">
                                                         <div class="progress-bar" style="width: {{ $pDoc }}%; background-color: {{ $pDoc >= 80 ? '#059669' : ($pDoc >= 50 ? '#334155' : '#d97706') }};"></div>
@@ -586,16 +569,40 @@
         </section><!-- /seccion-estadistica-pdf -->
 
         <!-- ==========================================
-             FILA 3: AUDITORÍA RECIENTE CON HOVER PREVIEW
+             FILA 3: TABLA DINÁMICA (ÚLTIMOS INGRESOS / EXPLORADOR FILTRADO POR KPI)
              ========================================== -->
-        <div class="card border shadow-none mb-5 rounded-3 no-print" style="border-color: #e2e8f0 !important;">
-            <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <h6 class="fw-bold text-uppercase small m-0" style="color: #334155; letter-spacing: 0.5px;">
-                    <i class="fas fa-history me-2 text-secondary"></i> Últimos Ingresos al Repositorio
-                </h6>
-                <a href="{{ route('asociados.maestro.index') }}" class="btn btn-sm btn-outline-dark" style="font-size: 0.75rem;">Explorar Directorio</a>
+        <div id="dynamic-repository-card" class="card border shadow-none mb-5 rounded-3 no-print" style="border-color: #e2e8f0 !important;">
+            <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h6 id="repo-table-title" class="fw-bold text-uppercase small m-0" style="color: #334155; letter-spacing: 0.5px;">
+                        <i class="fas fa-history me-2 text-secondary"></i> Últimos Ingresos al Repositorio
+                    </h6>
+                    <span id="repo-active-filter-badge" class="badge bg-dark text-white d-none" style="font-size: 0.72rem; font-weight: 600;">
+                        Filtro: --
+                    </span>
+                    <button type="button" id="btn-clear-kpi-filter" class="btn btn-sm btn-outline-danger py-0 px-2 d-none" style="font-size: 0.72rem;">
+                        <i class="fas fa-times me-1"></i> Quitar filtro
+                    </button>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 w-100 w-md-auto justify-content-md-end">
+                    <div class="input-group input-group-sm" style="max-width: 260px;">
+                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="fas fa-search"></i></span>
+                        <input type="text" id="repo-search-input" class="form-control border-start-0" placeholder="Buscar cédula, nombre, distrito..." autocomplete="off">
+                        <button type="button" id="btn-clear-search" class="btn btn-outline-secondary d-none" title="Limpiar búsqueda">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                    <a href="{{ route('asociados.maestro.index') }}" class="btn btn-sm btn-outline-dark text-nowrap" style="font-size: 0.75rem;">Explorar Directorio</a>
+                </div>
             </div>
-            <div class="card-body p-0">
+
+            <div class="card-body p-0 position-relative">
+                <div id="repo-loading-overlay" class="d-none position-absolute top-0 start-0 w-100 h-100 justify-content-center align-items-center" style="background: rgba(255,255,255,0.75); z-index: 10;">
+                    <div class="spinner-border spinner-border-sm text-dark me-2" role="status"></div>
+                    <span class="small fw-semibold text-dark">Filtrando expedientes...</span>
+                </div>
+
                 <div class="table-responsive">
                     <table class="table table-hover align-middle m-0" id="table-asociados">
                         <thead class="table-light">
@@ -608,7 +615,7 @@
                                 <th class="text-center pe-4">Acciones</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody id="repo-table-body">
                             @forelse($ultimosIngresos as $asociado)
                                 <tr data-ubicacion="{{ $asociado->ubicacion_carpeta ?? 'No asignada' }}"
                                     data-caja="{{ $asociado->numero_caja ?? 'N/A' }}"
@@ -666,6 +673,13 @@
                         </tbody>
                     </table>
                 </div>
+            </div>
+
+            <div id="repo-pagination-footer" class="card-footer bg-white border-top py-2 px-4 d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2 d-none">
+                <small id="repo-pagination-info" class="text-muted" style="font-size: 0.75rem;">Mostrando 0 de 0</small>
+                <nav aria-label="Paginación de filtro KPI">
+                    <ul id="repo-pagination-links" class="pagination pagination-sm m-0"></ul>
+                </nav>
             </div>
         </div>
     </div>
@@ -789,12 +803,6 @@
         }
 
         /* Tarjetas KPI Minimalistas */
-        .kpi-exec-link {
-            text-decoration: none;
-            color: inherit;
-            display: block;
-            height: 100%;
-        }
         .kpi-exec {
             background: #ffffff;
             border: 1px solid #e2e8f0;
@@ -804,15 +812,23 @@
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            transition: border-color 0.15s ease, background-color 0.15s ease;
-            cursor: default;
+            transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
         }
-        .kpi-exec-link .kpi-exec {
-            cursor: pointer;
+        .kpi-clickable {
+            cursor: pointer !important;
         }
         .kpi-exec:hover {
             border-color: #94a3b8;
             background-color: #fcfdfe;
+        }
+        .kpi-exec.kpi-active-filter {
+            border-color: #0f172a !important;
+            background-color: #f1f5f9 !important;
+            box-shadow: inset 0 0 0 1px #0f172a;
+        }
+        .kpi-inspectable.kpi-active-filter {
+            background-color: #e2e8f0 !important;
+            outline: 1px solid #0f172a;
         }
         .kpi-exec.accent-emerald { border-top: 2px solid #059669; }
         .kpi-exec.accent-rose    { border-top: 2px solid #e11d48; }
@@ -879,17 +895,16 @@
         .kpi-exec-tag.tag-amber   { background: #fffbeb; color: #b45309; }
 
         .kpi-inspectable {
-            cursor: help;
             border-radius: 4px;
-            padding: 2px 4px;
-            margin: 0 -4px;
+            padding: 3px 5px;
+            margin: 0 -5px;
             transition: background-color 0.12s ease;
         }
         .kpi-inspectable:hover {
             background-color: #f8fafc;
         }
 
-        /* Tooltip Flotante Fixed (nunca se sale de la ventana) */
+        /* Tooltip Flotante Fixed */
         .kpi-field-tooltip {
             position: fixed;
             z-index: 10500;
@@ -913,34 +928,133 @@
             transition: opacity 0.15s ease-in-out;
         }
 
-        /* Reglas de Impresión / Exportación PDF limpia de la sección estadística */
+        /* Paginación sobria corporativa */
+        .pagination .page-link {
+            color: #0f172a;
+            border-color: #e2e8f0;
+            font-size: 0.75rem;
+        }
+        .pagination .page-item.active .page-link {
+            background-color: #0f172a;
+            border-color: #0f172a;
+            color: #ffffff;
+        }
+
+        /* =====================================================================
+           SANDBOX AISLADO EN (0,0) DEL BODY PARA CAPTURA DE PDF SIN SIDEBAR
+           ===================================================================== */
+        .pdf-sandbox-wrapper {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 980px;
+            background: #ffffff;
+            z-index: -1;
+            pointer-events: none;
+        }
+        .pdf-export-mode {
+            width: 980px !important;
+            max-width: 980px !important;
+            background: #ffffff !important;
+            padding: 8px 10px !important;
+            margin: 0 !important;
+            box-sizing: border-box !important;
+        }
+        .pdf-export-mode .pdf-only-header {
+            display: block !important;
+        }
+        .pdf-export-mode .accordion-collapse {
+            display: block !important;
+            height: auto !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+        }
+        .pdf-export-mode .exec-acc-item {
+            overflow: visible !important;
+            margin-bottom: 10px !important;
+            border: 1px solid #cbd5e1 !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+        }
+        .pdf-export-mode .exec-acc-btn {
+            padding: 0.45rem 0.8rem !important;
+            background-color: #f8fafc !important;
+            border-bottom: 1px solid #cbd5e1 !important;
+        }
+        .pdf-export-mode .exec-acc-btn::after,
+        .pdf-export-mode .pdf-hide-badge {
+            display: none !important;
+        }
+        .pdf-export-mode .accordion-body {
+            padding: 0.65rem !important;
+        }
+        /* Grid 3 columnas x 2 filas por categoría */
+        .pdf-export-mode .row-cols-xl-6 > * {
+            flex: 0 0 auto !important;
+            width: 33.333333% !important;
+            max-width: 33.333333% !important;
+        }
+        /* Evitar textos truncados con puntos suspensivos en el PDF */
+        .pdf-export-mode .text-truncate,
+        .pdf-export-mode .kpi-exec-label,
+        .pdf-export-mode .kpi-exec-foot,
+        .pdf-export-mode .kpi-exec-val.kpi-exec-text {
+            white-space: normal !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+        }
+        .pdf-export-mode .kpi-exec {
+            padding: 0.5rem 0.7rem !important;
+            border-color: #cbd5e1 !important;
+        }
+        /* Gráficas en matriz 2x2 */
+        .pdf-export-mode .pdf-charts-row {
+            display: flex !important;
+            flex-wrap: wrap !important;
+        }
+        .pdf-export-mode .pdf-chart-col {
+            flex: 0 0 50% !important;
+            width: 50% !important;
+            max-width: 50% !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+        }
+        .pdf-export-mode .chart-box-wrap {
+            height: 220px !important;
+            padding: 8px !important;
+        }
+
         @media print {
-            body * {
-                visibility: hidden;
+            @page {
+                size: letter landscape;
+                margin: 10mm;
             }
-            #seccion-estadistica-pdf,
-            #seccion-estadistica-pdf * {
-                visibility: visible;
-            }
-            #seccion-estadistica-pdf {
-                position: absolute;
-                left: 0;
-                top: 0;
-                width: 100%;
+            html, body {
                 background: #ffffff !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+            nav, aside, .sidebar, .navbar, .index-header, .no-print,
+            .exec-accordion .exec-acc-btn::after,
+            .pdf-hide-badge {
+                display: none !important;
+            }
+            .task-index-wrapper, .exec-board, main, .container, .container-fluid {
                 padding: 0 !important;
                 margin: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                background: #ffffff !important;
+                overflow: visible !important;
             }
             .pdf-only-header {
                 display: block !important;
             }
-            .no-print,
-            .exec-accordion .exec-acc-btn::after {
-                display: none !important;
-            }
             .exec-accordion .accordion-collapse {
                 display: block !important;
                 height: auto !important;
+                visibility: visible !important;
+                opacity: 1 !important;
             }
             .exec-acc-item {
                 break-inside: avoid;
@@ -948,11 +1062,28 @@
                 margin-bottom: 10px !important;
                 border: 1px solid #cbd5e1 !important;
             }
+            .exec-acc-item .row-cols-xl-6 > * {
+                flex: 0 0 auto !important;
+                width: 33.333333% !important;
+            }
+            .pdf-chart-col {
+                flex: 0 0 50% !important;
+                width: 50% !important;
+                max-width: 50% !important;
+            }
+            .text-truncate,
+            .kpi-exec-label,
+            .kpi-exec-foot,
+            .kpi-exec-val.kpi-exec-text {
+                white-space: normal !important;
+                overflow: visible !important;
+                text-overflow: clip !important;
+            }
         }
     </style>
 
     <!-- ==========================================
-         SCRIPTS: CHART.JS, SMART TOOLTIP Y EXPORT PDF
+         SCRIPTS: TODOS LOS KPIS Y GRÁFICOS INTERACTIVOS + PDF
          ========================================== -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
@@ -961,100 +1092,497 @@
             Chart.defaults.font.family = "'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
             Chart.defaults.color = '#64748b';
 
-            // 1. Gráfica Especificación Ministerial
+            // Apunta directamente a la ruta única del tablero (asociados.dashboard)
+            const filterEndpoint = @json(route('asociados.dashboard'));
+
+            // Estado global unificado para KPIs y Gráficas
+            const filterState = {
+                kpi: null,
+                valor: null,
+                titulo: null,
+                search: '',
+                page: 1
+            };
+
+            const tableTitleEl      = document.getElementById('repo-table-title');
+            const filterBadgeEl     = document.getElementById('repo-active-filter-badge');
+            const clearFilterBtn    = document.getElementById('btn-clear-kpi-filter');
+            const searchInputEl     = document.getElementById('repo-search-input');
+            const clearSearchBtn    = document.getElementById('btn-clear-search');
+            const tableBodyEl       = document.getElementById('repo-table-body');
+            const loadingOverlayEl  = document.getElementById('repo-loading-overlay');
+            const paginationFooter  = document.getElementById('repo-pagination-footer');
+            const paginationInfoEl  = document.getElementById('repo-pagination-info');
+            const paginationLinksEl = document.getElementById('repo-pagination-links');
+            const repoCardEl        = document.getElementById('dynamic-repository-card');
+            const clickableKpis     = document.querySelectorAll('.kpi-clickable');
+
+            function escapeHtml(str) {
+                return String(str ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#039;');
+            }
+
+            function actualizarResaltadoKpiActivo() {
+                clickableKpis.forEach(el => {
+                    const elKpi   = el.getAttribute('data-kpi');
+                    const elValor = el.getAttribute('data-kpi-valor') || null;
+                    const isMatch = filterState.kpi === elKpi && (filterState.valor || null) === elValor;
+                    el.classList.toggle('kpi-active-filter', isMatch);
+                });
+            }
+
+            async function cargarTablaFiltrada(scrollToTable = false) {
+                const params = new URLSearchParams();
+                params.append('ajax_filter', '1');
+
+                if (filterState.kpi) {
+                    params.append('kpi', filterState.kpi);
+                }
+                if (filterState.valor) {
+                    params.append('valor', filterState.valor);
+                }
+                if (filterState.search.trim() !== '') {
+                    params.append('search', filterState.search.trim());
+                }
+                params.append('page', filterState.page);
+
+                loadingOverlayEl.classList.remove('d-none');
+                loadingOverlayEl.classList.add('d-flex');
+
+                try {
+                    const response = await fetch(`${filterEndpoint}?${params.toString()}`, {
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        }
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(`Error HTTP ${response.status}`);
+                    }
+
+                    const res = await response.json();
+
+                    if (filterState.kpi) {
+                        tableTitleEl.innerHTML = `<i class="fas fa-filter me-2 text-dark"></i> Expedientes Filtrados (${res.total})`;
+                        filterBadgeEl.textContent = filterState.titulo || filterState.kpi;
+                        filterBadgeEl.classList.remove('d-none');
+                        clearFilterBtn.classList.remove('d-none');
+                    } else if (filterState.search.trim() !== '') {
+                        tableTitleEl.innerHTML = `<i class="fas fa-search me-2 text-dark"></i> Resultados de Búsqueda (${res.total})`;
+                        filterBadgeEl.classList.add('d-none');
+                        clearFilterBtn.classList.add('d-none');
+                    } else {
+                        tableTitleEl.innerHTML = `<i class="fas fa-history me-2 text-secondary"></i> Últimos Ingresos al Repositorio`;
+                        filterBadgeEl.classList.add('d-none');
+                        clearFilterBtn.classList.add('d-none');
+                    }
+
+                    if (!res.data || res.data.length === 0) {
+                        tableBodyEl.innerHTML = `
+                            <tr>
+                                <td colspan="6" class="text-center py-5 text-muted">
+                                    <i class="fas fa-folder-open fs-2 text-light mb-2 d-block"></i>
+                                    No se encontraron expedientes para este criterio.
+                                </td>
+                            </tr>
+                        `;
+                    } else {
+                        tableBodyEl.innerHTML = res.data.map(item => `
+                            <tr data-ubicacion="${escapeHtml(item.ubicacion)}"
+                                data-caja="${escapeHtml(item.caja)}"
+                                data-folios="${escapeHtml(item.folios)}"
+                                data-fecha="${escapeHtml(item.fecha_ingreso)}"
+                                data-conservacion="${escapeHtml(item.conservacion)}"
+                                data-custodia="${escapeHtml(item.custodia)}"
+                                data-observaciones="${escapeHtml(item.observaciones)}"
+                                data-nombre="${escapeHtml(item.nombre_completo)}">
+                                <td class="ps-4 fw-bold text-nowrap" style="color: #0f172a; font-variant-numeric: tabular-nums;">${escapeHtml(item.cedula)}</td>
+                                <td class="fw-bold text-dark nombre-trigger text-nowrap" style="cursor: pointer; position: relative;">
+                                    <span title="Ver detalles del archivo físico">${escapeHtml(item.nombre_completo)}</span>
+                                    <i class="fas fa-info-circle text-secondary opacity-50 ms-1 small"></i>
+                                </td>
+                                <td>
+                                    <div class="d-flex flex-column">
+                                        <span class="text-dark fw-semibold">${escapeHtml(item.distrito_nombre)}</span>
+                                        <small class="text-muted"><i class="fas fa-map-marker-alt me-1 opacity-50"></i>${escapeHtml(item.ciudad_nombre)}</small>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge bg-light text-dark border">${escapeHtml(item.especificacion)}</span>
+                                    ${item.licencia ? `<span class="badge bg-white text-secondary border">${escapeHtml(item.licencia)}</span>` : ''}
+                                </td>
+                                <td>
+                                    <span class="status-badge-large ${item.estado === 'Activo' ? 'st-completed' : 'st-danger'}" style="padding: 0.3rem 0.8rem; font-size: 0.75rem;">
+                                        <i class="fas fa-circle" style="font-size: 0.5rem; vertical-align: middle; margin-right: 3px;"></i> ${escapeHtml(item.estado)}
+                                    </span>
+                                </td>
+                                <td class="text-center pe-4">
+                                    <div class="btn-group" role="group">
+                                        <a href="${escapeHtml(item.show_url)}" class="btn btn-sm btn-light border" title="Auditar Expediente">
+                                            <i class="fas fa-folder-open text-dark"></i>
+                                        </a>
+                                        <a href="${escapeHtml(item.edit_url)}" class="btn btn-sm btn-light border" title="Editar">
+                                            <i class="fas fa-pen text-secondary"></i>
+                                        </a>
+                                    </div>
+                                </td>
+                            </tr>
+                        `).join('');
+                    }
+
+                    if (res.is_filtered && res.total > 0) {
+                        paginationFooter.classList.remove('d-none');
+                        paginationInfoEl.textContent = `Mostrando ${res.from} a ${res.to} de ${res.total} registros`;
+                        renderPaginationLinks(res.current_page, res.last_page);
+                    } else {
+                        paginationFooter.classList.add('d-none');
+                        paginationLinksEl.innerHTML = '';
+                    }
+
+                    if (scrollToTable && repoCardEl) {
+                        repoCardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }
+                } catch (err) {
+                    console.error('Error filtrando tabla del dashboard:', err);
+                    tableBodyEl.innerHTML = `
+                        <tr>
+                            <td colspan="6" class="text-center py-4 text-danger">
+                                <i class="fas fa-exclamation-triangle me-1"></i>
+                                No se pudo cargar el filtro (${escapeHtml(err.message)}). Verifique la consola o recargue la página.
+                            </td>
+                        </tr>
+                    `;
+                } finally {
+                    loadingOverlayEl.classList.add('d-none');
+                    loadingOverlayEl.classList.remove('d-flex');
+                }
+            }
+
+            function renderPaginationLinks(current, last) {
+                if (last <= 1) {
+                    paginationLinksEl.innerHTML = '';
+                    return;
+                }
+
+                let html = '';
+                html += `<li class="page-item ${current === 1 ? 'disabled' : ''}">
+                            <button type="button" class="page-link" data-page="${current - 1}">&laquo;</button>
+                         </li>`;
+
+                const startPage = Math.max(1, current - 2);
+                const endPage   = Math.min(last, current + 2);
+
+                for (let p = startPage; p <= endPage; p++) {
+                    html += `<li class="page-item ${p === current ? 'active' : ''}">
+                                <button type="button" class="page-link" data-page="${p}">${p}</button>
+                             </li>`;
+                }
+
+                html += `<li class="page-item ${current === last ? 'disabled' : ''}">
+                            <button type="button" class="page-link" data-page="${current + 1}">&raquo;</button>
+                         </li>`;
+
+                paginationLinksEl.innerHTML = html;
+            }
+
+            paginationLinksEl.addEventListener('click', function (e) {
+                const btn = e.target.closest('button[data-page]');
+                if (!btn || btn.parentElement.classList.contains('disabled')) return;
+                filterState.page = parseInt(btn.getAttribute('data-page'), 10);
+                cargarTablaFiltrada(false);
+            });
+
+            // Disparo unificado al hacer clic en cualquier KPI o barra
+            function activarFiltroUnificado(kpi, valor, titulo) {
+                const valorNorm = valor || null;
+                if (filterState.kpi === kpi && (filterState.valor || null) === valorNorm) {
+                    filterState.kpi = null;
+                    filterState.valor = null;
+                    filterState.titulo = null;
+                } else {
+                    filterState.kpi = kpi;
+                    filterState.valor = valorNorm;
+                    filterState.titulo = titulo;
+                }
+                filterState.page = 1;
+                actualizarResaltadoKpiActivo();
+                cargarTablaFiltrada(true);
+            }
+
+            clickableKpis.forEach(el => {
+                el.addEventListener('click', function () {
+                    const kpi    = this.getAttribute('data-kpi');
+                    const valor  = this.getAttribute('data-kpi-valor') || null;
+                    const titulo = this.getAttribute('data-kpi-title') || kpi;
+                    activarFiltroUnificado(kpi, valor, titulo);
+                });
+            });
+
+            // Buscador con debounce sobre el filtro activo
+            let searchDebounce = null;
+            searchInputEl.addEventListener('input', function () {
+                clearTimeout(searchDebounce);
+                clearSearchBtn.classList.toggle('d-none', this.value.trim() === '');
+                searchDebounce = setTimeout(() => {
+                    filterState.search = this.value;
+                    filterState.page = 1;
+                    cargarTablaFiltrada(false);
+                }, 320);
+            });
+
+            clearSearchBtn.addEventListener('click', function () {
+                searchInputEl.value = '';
+                clearSearchBtn.classList.add('d-none');
+                filterState.search = '';
+                filterState.page = 1;
+                cargarTablaFiltrada(false);
+            });
+
+            clearFilterBtn.addEventListener('click', function () {
+                filterState.kpi = null;
+                filterState.valor = null;
+                filterState.titulo = null;
+                filterState.page = 1;
+                actualizarResaltadoKpiActivo();
+                cargarTablaFiltrada(false);
+            });
+
+            let ministerialChartInstance = null;
+            let licenciasChartInstance   = null;
+
+            const ministerialColors = ['#0f172a', '#475569', '#059669', '#94a3b8', '#cbd5e1', '#334155', '#0284c7', '#7c3aed', '#e11d48', '#d97706'];
+            const licenciasColors   = ['#1e293b', '#059669', '#64748b', '#d97706', '#cbd5e1', '#475569', '#0284c7'];
+
+            // 1. Gráfica Especificación Ministerial (clic por segmento)
             const ministerialData = @json($especificaciones);
-            if (Object.keys(ministerialData).length > 0) {
-                new Chart(document.getElementById('ministerialChart').getContext('2d'), {
+            const ministerialCanvas = document.getElementById('ministerialChart');
+            if (ministerialCanvas && Object.keys(ministerialData).length > 0) {
+                ministerialChartInstance = new Chart(ministerialCanvas.getContext('2d'), {
                     type: 'doughnut',
                     data: {
                         labels: Object.keys(ministerialData),
                         datasets: [{
                             data: Object.values(ministerialData),
-                            backgroundColor: ['#0f172a', '#475569', '#059669', '#94a3b8', '#cbd5e1'],
+                            backgroundColor: ministerialColors,
                             borderWidth: 2,
                             borderColor: '#ffffff',
-                            hoverOffset: 4
+                            hoverOffset: 6
                         }]
                     },
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
-                        cutout: '74%',
-                        plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } } }
+                        animation: false,
+                        cutout: '72%',
+                        onClick: (event, elements, chart) => {
+                            if (elements.length > 0) {
+                                const label = chart.data.labels[elements[0].index];
+                                activarFiltroUnificado('especificacion', label, `Rol: ${label}`);
+                            }
+                        },
+                        onHover: (event, elements) => {
+                            event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: { usePointStyle: true, boxWidth: 7, padding: 8, font: { size: 10 } }
+                            }
+                        }
                     }
                 });
             }
 
-            // 2. Gráfica Licencias Pastorales
+            // 2. Gráfica Licencias Pastorales (clic por segmento)
             const licenciasData = @json($licencias);
-            if (Object.keys(licenciasData).length > 0) {
-                new Chart(document.getElementById('licenciasChart').getContext('2d'), {
+            const licenciasCanvas = document.getElementById('licenciasChart');
+            if (licenciasCanvas && Object.keys(licenciasData).length > 0) {
+                licenciasChartInstance = new Chart(licenciasCanvas.getContext('2d'), {
                     type: 'doughnut',
                     data: {
                         labels: Object.keys(licenciasData),
                         datasets: [{
                             data: Object.values(licenciasData),
-                            backgroundColor: ['#1e293b', '#059669', '#64748b', '#d97706', '#cbd5e1'],
+                            backgroundColor: licenciasColors,
                             borderWidth: 2,
                             borderColor: '#ffffff',
-                            hoverOffset: 4
+                            hoverOffset: 6
                         }]
                     },
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
-                        cutout: '74%',
-                        plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 7, font: { size: 11 } } } }
+                        animation: false,
+                        cutout: '72%',
+                        onClick: (event, elements, chart) => {
+                            if (elements.length > 0) {
+                                const label = chart.data.labels[elements[0].index];
+                                activarFiltroUnificado('licencia', label, `Licencia: ${label}`);
+                            }
+                        },
+                        onHover: (event, elements) => {
+                            event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: { usePointStyle: true, boxWidth: 7, padding: 8, font: { size: 10 } }
+                            }
+                        }
                     }
                 });
             }
 
-            // 3. Exportar Sección Estadística a PDF (despliega todas temporalmente y restaura la vista única)
+            const collapseCat05 = document.getElementById('collapseCat05');
+            if (collapseCat05) {
+                collapseCat05.addEventListener('shown.bs.collapse', function () {
+                    if (ministerialChartInstance) ministerialChartInstance.resize();
+                    if (licenciasChartInstance) licenciasChartInstance.resize();
+                });
+            }
+
+            // Helper: Renderiza un gráfico Chart.js en un canvas offscreen de 440x215 con leyenda ajustada
+            function renderOffscreenDoughnutDataUrl(dataObj, colors, width = 440, height = 215) {
+                const keys = Object.keys(dataObj || {});
+                if (keys.length === 0) return null;
+
+                const offCanvas = document.createElement('canvas');
+                offCanvas.width  = width;
+                offCanvas.height = height;
+
+                const values = Object.values(dataObj);
+                const sum = values.reduce((acc, v) => acc + Number(v || 0), 0);
+                const manyItems = keys.length > 7;
+
+                const labelsWithValues = keys.map((k, idx) => {
+                    const val = Number(values[idx] || 0);
+                    const pct = sum > 0 ? Math.round((val / sum) * 100) : 0;
+                    return `${k}: ${val} (${pct}%)`;
+                });
+
+                const tempChart = new Chart(offCanvas.getContext('2d'), {
+                    type: 'doughnut',
+                    data: {
+                        labels: labelsWithValues,
+                        datasets: [{
+                            data: values,
+                            backgroundColor: colors,
+                            borderWidth: 2,
+                            borderColor: '#ffffff'
+                        }]
+                    },
+                    options: {
+                        responsive: false,
+                        maintainAspectRatio: false,
+                        animation: false,
+                        devicePixelRatio: 2,
+                        cutout: '64%',
+                        layout: {
+                            padding: { top: 4, bottom: 4, left: 4, right: 4 }
+                        },
+                        plugins: {
+                            legend: {
+                                position: 'right',
+                                labels: {
+                                    usePointStyle: true,
+                                    boxWidth: 7,
+                                    padding: manyItems ? 5 : 9,
+                                    color: '#1e293b',
+                                    font: { size: manyItems ? 9 : 10.5, weight: '600' }
+                                }
+                            }
+                        }
+                    }
+                });
+
+                const dataUrl = offCanvas.toDataURL('image/png', 1.0);
+                tempChart.destroy();
+                return dataUrl;
+            }
+
+            // 3. Exportar Sección Estadística a PDF mediante Clon Aislado en (0,0) del Body
             const exportPdfBtn = document.getElementById('btn-export-stats-pdf');
             if (exportPdfBtn) {
                 exportPdfBtn.addEventListener('click', async function () {
                     const statsSection = document.getElementById('seccion-estadistica-pdf');
-                    const pdfHeader    = statsSection.querySelector('.pdf-only-header');
-                    const collapses    = statsSection.querySelectorAll('.accordion-collapse');
-                    const buttons      = statsSection.querySelectorAll('.accordion-button');
-
-                    // Guardar estado previo (solo una categoría abierta) y abrir todas para el PDF
-                    const prevStates = Array.from(collapses).map(el => el.classList.contains('show'));
-                    collapses.forEach(el => el.classList.add('show'));
-                    buttons.forEach(btn => {
-                        btn.classList.remove('collapsed');
-                        btn.setAttribute('aria-expanded', 'true');
-                    });
-                    if (pdfHeader) pdfHeader.classList.remove('d-none');
-
                     const originalHtml = this.innerHTML;
                     this.disabled = true;
                     this.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> <span>Generando PDF...</span>';
 
+                    let sandbox = null;
+
                     try {
+                        // 1. Clonar la sección completa para no tocar ni desplazar la UI real ni sufrir el offset del sidebar
+                        const clone = statsSection.cloneNode(true);
+                        clone.removeAttribute('id');
+                        clone.classList.add('pdf-export-mode');
+
+                        // 2. Reemplazar los canvas dentro del clon por imágenes PNG nítidas generadas offscreen
+                        const chartConfigs = [
+                            { canvasId: 'ministerialChart', data: ministerialData, colors: ministerialColors },
+                            { canvasId: 'licenciasChart',   data: licenciasData,   colors: licenciasColors }
+                        ];
+
+                        chartConfigs.forEach(cfg => {
+                            const clonedCanvas = clone.querySelector(`#${cfg.canvasId}`);
+                            if (!clonedCanvas) return;
+
+                            const imgDataUrl = renderOffscreenDoughnutDataUrl(cfg.data, cfg.colors, 440, 215);
+                            if (imgDataUrl) {
+                                const img = document.createElement('img');
+                                img.src = imgDataUrl;
+                                img.style.width = '100%';
+                                img.style.height = '210px';
+                                img.style.objectFit = 'contain';
+                                img.style.display = 'block';
+                                clonedCanvas.replaceWith(img);
+                            }
+                        });
+
+                        // 3. Montar el clon en un sandbox pegado exactamente a left:0, top:0 del body
+                        sandbox = document.createElement('div');
+                        sandbox.className = 'pdf-sandbox-wrapper';
+                        sandbox.appendChild(clone);
+                        document.body.appendChild(sandbox);
+
+                        await new Promise(resolve => setTimeout(resolve, 120));
+
                         if (typeof html2pdf !== 'undefined') {
                             const opt = {
-                                margin:       [8, 8, 8, 8],
-                                filename:     'reporte_estadistico_ecm_{{ now()->format("Y_m_d_His") }}.pdf',
-                                image:        { type: 'jpeg', quality: 0.96 },
-                                html2canvas:  { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0 },
-                                jsPDF:        { unit: 'mm', format: 'letter', orientation: 'landscape' },
-                                pagebreak:    { mode: ['avoid-all', 'css', 'legacy'] }
+                                margin:      [7, 7, 7, 7],
+                                filename:    'reporte_estadistico_ecm_{{ now()->format("Y_m_d_His") }}.pdf',
+                                image:       { type: 'png', quality: 1.0 },
+                                html2canvas: {
+                                    scale: 2,
+                                    useCORS: true,
+                                    backgroundColor: '#ffffff',
+                                    x: 0,
+                                    y: 0,
+                                    scrollX: 0,
+                                    scrollY: 0,
+                                    width: 980,
+                                    windowWidth: 980
+                                },
+                                jsPDF:       { unit: 'mm', format: 'letter', orientation: 'landscape' },
+                                pagebreak:   { mode: ['avoid-all', 'css', 'legacy'] }
                             };
-                            await html2pdf().set(opt).from(statsSection).save();
+
+                            await html2pdf().set(opt).from(clone).save();
                         } else {
                             window.print();
                         }
+                    } catch (error) {
+                        console.error('Error exportando PDF con html2pdf, usando impresión nativa:', error);
+                        window.print();
                     } finally {
-                        // Restaurar exactamente la categoría única que estaba desplegada
-                        if (pdfHeader) pdfHeader.classList.add('d-none');
-                        collapses.forEach((el, idx) => {
-                            el.classList.toggle('show', prevStates[idx]);
-                            if (buttons[idx]) {
-                                buttons[idx].classList.toggle('collapsed', !prevStates[idx]);
-                                buttons[idx].setAttribute('aria-expanded', prevStates[idx] ? 'true' : 'false');
-                            }
-                        });
+                        if (sandbox && sandbox.parentNode) {
+                            sandbox.parentNode.removeChild(sandbox);
+                        }
                         this.disabled = false;
                         this.innerHTML = originalHtml;
                     }
@@ -1132,61 +1660,68 @@
                 });
             });
 
-            // 5. Tarjeta Preview del Expediente Físico (con anti-desbordamiento)
+            // 5. Tarjeta Preview del Expediente Físico
             const previewCard = document.getElementById('archive-preview-card');
-            const nombreTriggers = document.querySelectorAll('.nombre-trigger');
 
-            nombreTriggers.forEach(trigger => {
-                trigger.addEventListener('mouseenter', function () {
-                    const row = this.closest('tr');
+            tableBodyEl.addEventListener('mouseover', function (e) {
+                const trigger = e.target.closest('.nombre-trigger');
+                if (!trigger) return;
 
-                    document.getElementById('p-nombre').textContent = row.getAttribute('data-nombre');
-                    document.getElementById('p-ubicacion').textContent = row.getAttribute('data-ubicacion');
-                    document.getElementById('p-caja').textContent = row.getAttribute('data-caja');
-                    document.getElementById('p-folios').textContent = row.getAttribute('data-folios');
-                    document.getElementById('p-fecha').textContent = row.getAttribute('data-fecha');
-                    document.getElementById('p-custodia').textContent = row.getAttribute('data-custodia');
-                    document.getElementById('p-observaciones').textContent = row.getAttribute('data-observaciones');
+                const row = trigger.closest('tr');
+                if (!row) return;
 
-                    const conservacion = row.getAttribute('data-conservacion');
-                    const pConservacion = document.getElementById('p-conservacion');
-                    pConservacion.textContent = conservacion.toUpperCase();
+                document.getElementById('p-nombre').textContent = row.getAttribute('data-nombre');
+                document.getElementById('p-ubicacion').textContent = row.getAttribute('data-ubicacion');
+                document.getElementById('p-caja').textContent = row.getAttribute('data-caja');
+                document.getElementById('p-folios').textContent = row.getAttribute('data-folios');
+                document.getElementById('p-fecha').textContent = row.getAttribute('data-fecha');
+                document.getElementById('p-custodia').textContent = row.getAttribute('data-custodia');
+                document.getElementById('p-observaciones').textContent = row.getAttribute('data-observaciones');
 
-                    pConservacion.className = 'badge fw-bold p-1 px-2 ';
-                    if (conservacion.toLowerCase().includes('buen') || conservacion.toLowerCase().includes('óptim')) {
-                        pConservacion.classList.add('bg-success-light', 'text-success', 'border', 'border-success');
-                    } else if (conservacion.toLowerCase().includes('regular') || conservacion.toLowerCase().includes('escas')) {
-                        pConservacion.classList.add('bg-warning-light', 'text-warning', 'border', 'border-warning');
-                    } else {
-                        pConservacion.classList.add('bg-danger-light', 'text-danger', 'border', 'border-danger');
-                    }
+                const conservacion = row.getAttribute('data-conservacion') || '';
+                const pConservacion = document.getElementById('p-conservacion');
+                pConservacion.textContent = conservacion.toUpperCase();
 
-                    previewCard.style.display = 'block';
-                    previewCard.style.opacity = '1';
-                });
+                pConservacion.className = 'badge fw-bold p-1 px-2 ';
+                if (conservacion.toLowerCase().includes('buen') || conservacion.toLowerCase().includes('óptim')) {
+                    pConservacion.classList.add('bg-success-light', 'text-success', 'border', 'border-success');
+                } else if (conservacion.toLowerCase().includes('regular') || conservacion.toLowerCase().includes('escas')) {
+                    pConservacion.classList.add('bg-warning-light', 'text-warning', 'border', 'border-warning');
+                } else {
+                    pConservacion.classList.add('bg-danger-light', 'text-danger', 'border', 'border-danger');
+                }
 
-                trigger.addEventListener('mousemove', function (e) {
-                    const margin = 12;
-                    const cardWidth = previewCard.offsetWidth || 320;
-                    const cardHeight = previewCard.offsetHeight || 240;
+                previewCard.style.display = 'block';
+                previewCard.style.opacity = '1';
+            });
 
-                    let leftPos = e.clientX + 18;
-                    if (leftPos + cardWidth > window.innerWidth - margin) {
-                        leftPos = e.clientX - cardWidth - 18;
-                    }
-                    leftPos = Math.max(margin, Math.min(leftPos, window.innerWidth - cardWidth - margin));
+            tableBodyEl.addEventListener('mousemove', function (e) {
+                if (!e.target.closest('.nombre-trigger')) return;
 
-                    let topPos = e.clientY - (cardHeight / 2);
-                    topPos = Math.max(margin, Math.min(topPos, window.innerHeight - cardHeight - margin));
+                const margin = 12;
+                const cardWidth = previewCard.offsetWidth || 320;
+                const cardHeight = previewCard.offsetHeight || 240;
 
-                    previewCard.style.left = leftPos + 'px';
-                    previewCard.style.top = topPos + 'px';
-                });
+                let leftPos = e.clientX + 18;
+                if (leftPos + cardWidth > window.innerWidth - margin) {
+                    leftPos = e.clientX - cardWidth - 18;
+                }
+                leftPos = Math.max(margin, Math.min(leftPos, window.innerWidth - cardWidth - margin));
 
-                trigger.addEventListener('mouseleave', function () {
-                    previewCard.style.opacity = '0';
-                    setTimeout(() => { if (previewCard.style.opacity === '0') previewCard.style.display = 'none'; }, 150);
-                });
+                let topPos = e.clientY - (cardHeight / 2);
+                topPos = Math.max(margin, Math.min(topPos, window.innerHeight - cardHeight - margin));
+
+                previewCard.style.left = leftPos + 'px';
+                previewCard.style.top = topPos + 'px';
+            });
+
+            tableBodyEl.addEventListener('mouseout', function (e) {
+                const trigger = e.target.closest('.nombre-trigger');
+                if (!trigger) return;
+                if (trigger.contains(e.relatedTarget)) return;
+
+                previewCard.style.opacity = '0';
+                setTimeout(() => { if (previewCard.style.opacity === '0') previewCard.style.display = 'none'; }, 150);
             });
         });
     </script>

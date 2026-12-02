@@ -262,14 +262,249 @@ class MaeAsociadoController extends Controller
         return view('asociados.ecm', compact('asociados', 'digitalizadosEcm', 'pendientesArchivo', 'validados'));
     }
 
-    public function dashboard()
+    public function dashboard(Request $request)
     {
         // Expresiones SQL tolerantes tanto a booleanos (1/0) como a texto ('Sí'/'No')
         $isEscaneado  = "LOWER(TRIM(CAST(COALESCE(escaneado, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
         $isCargadoEcm = "LOWER(TRIM(CAST(COALESCE(cargado_ecm, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
         $isValidado   = "LOWER(TRIM(CAST(COALESCE(validado_archivo, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
 
-        // 1. Consolidación de KPIs globales en una sola consulta
+        // =========================================================================
+        // 1. MODO AJAX: FILTRADO INTERACTIVO DE KPIs, GRÁFICAS Y BÚSQUEDA
+        // =========================================================================
+        if ($request->boolean('ajax_filter') || $request->wantsJson()) {
+            $kpi    = trim((string) $request->input('kpi', ''));
+            $valor  = trim((string) $request->input('valor', ''));
+            $search = trim((string) $request->input('search', ''));
+
+            $query = MaeAsociado::with([
+                'ciudad:id_ciudad,nombre',
+                'distrito:COD_DIST,NOM_DIST',
+            ]);
+
+            switch ($kpi) {
+                case 'total':
+                    break;
+
+                case 'activos':
+                    $query->whereRaw("LOWER(TRIM(COALESCE(estado, ''))) IN ('activo', 'vigente', 'a', '1')");
+                    break;
+
+                case 'inactivos':
+                    $query->whereRaw("LOWER(TRIM(COALESCE(estado, ''))) IN ('inactivo', 'retirado', 'suspendido', 'i', '0')");
+                    break;
+
+                case 'pastor_activo':
+                    $query->whereRaw("LOWER(TRIM(COALESCE(estado_pastor, ''))) IN ('activo', 'vigente')");
+                    break;
+
+                case 'especificacion':
+                    if ($valor === 'Sin Especificar') {
+                        $query->where(function ($q) {
+                            $q->whereNull('especificacion')->orWhereRaw("TRIM(especificacion) = ''");
+                        });
+                    } elseif ($valor !== '') {
+                        $query->whereRaw(
+                            "TRIM(REPLACE(REPLACE(REPLACE(COALESCE(especificacion, ''), '\r', ''), '\n', ''), '\t', '')) LIKE ?",
+                            [$valor]
+                        );
+                    }
+                    break;
+
+                case 'con_licencia':
+                    $query->whereNotNull('licencia')->whereRaw("TRIM(licencia) != ''");
+                    break;
+
+                case 'licencia':
+                    if ($valor === 'Sin Licencia') {
+                        $query->where(function ($q) {
+                            $q->whereNull('licencia')->orWhereRaw("TRIM(licencia) = ''");
+                        });
+                    } elseif ($valor !== '') {
+                        $query->whereRaw(
+                            "TRIM(REPLACE(REPLACE(REPLACE(COALESCE(licencia, ''), '\r', ''), '\n', ''), '\t', '')) LIKE ?",
+                            [$valor]
+                        );
+                    }
+                    break;
+
+                case 'con_conyuge':
+                    $query->whereNotNull('cedula_esposa')->whereRaw("TRIM(cedula_esposa) != ''");
+                    break;
+
+                case 'estado_civil':
+                    if ($valor === 'Sin Dato') {
+                        $query->where(function ($q) {
+                            $q->whereNull('estado_civil')->orWhereRaw("TRIM(estado_civil) = ''");
+                        });
+                    } elseif ($valor !== '') {
+                        $query->whereRaw(
+                            "TRIM(REPLACE(REPLACE(REPLACE(COALESCE(estado_civil, ''), '\r', ''), '\n', ''), '\t', '')) LIKE ?",
+                            [$valor]
+                        );
+                    }
+                    break;
+
+                case 'con_nacimiento':
+                    $query->whereNotNull('fecha_nacimiento');
+                    break;
+
+                case 'con_afiliacion':
+                    $query->whereNotNull('fecha_afiliacion');
+                    break;
+
+                case 'con_distrito':
+                    $query->whereNotNull('distrito_actual')->whereRaw("TRIM(distrito_actual) != ''");
+                    break;
+
+                case 'con_contacto':
+                    $query->where(function ($q) {
+                        $q->where(function ($sub) {
+                            $sub->whereNotNull('whatsapp')->whereRaw("TRIM(whatsapp) != ''");
+                        })->orWhere(function ($sub) {
+                            $sub->whereNotNull('correo_pastor')->whereRaw("TRIM(correo_pastor) != ''");
+                        });
+                    });
+                    break;
+
+                case 'escaneados':
+                    $query->whereRaw($isEscaneado);
+                    break;
+
+                case 'cargados_ecm':
+                    $query->whereRaw($isCargadoEcm);
+                    break;
+
+                case 'validado_archivo':
+                    $query->whereRaw($isValidado);
+                    break;
+
+                case 'por_validar_ecm':
+                    $query->whereRaw("({$isCargadoEcm}) AND NOT ({$isValidado})");
+                    break;
+
+                case 'con_link_ecm':
+                    $query->whereNotNull('ubicacion_ecm_link')->whereRaw("TRIM(ubicacion_ecm_link) != ''");
+                    break;
+
+                case 'soportes_completos':
+                    $anexos = [
+                        'doc_formulario_afiliacion',
+                        'doc_autorizacion_datos',
+                        'doc_cedula_pastor',
+                        'doc_cedula_esposa',
+                        'doc_licencia_pastoral',
+                        'doc_registro_matrimonio',
+                        'doc_id_hijos',
+                    ];
+                    foreach ($anexos as $col) {
+                        $query->whereRaw("LOWER(TRIM(COALESCE({$col}, ''))) = 'entregado'");
+                    }
+                    break;
+
+                case 'radicados':
+                    $query->whereNotNull('radicado')->whereRaw("TRIM(radicado) != ''");
+                    break;
+
+                case 'sin_radicar':
+                    $query->where(function ($q) {
+                        $q->whereNull('radicado')->orWhereRaw("TRIM(radicado) = ''");
+                    });
+                    break;
+
+                case 'con_carpeta':
+                    $query->whereNotNull('ubicacion_carpeta')->whereRaw("TRIM(ubicacion_carpeta) != ''");
+                    break;
+
+                case 'con_folios':
+                    $query->where('cantidad_folios', '>', 0);
+                    break;
+
+                case 'con_caja':
+                    $query->whereNotNull('numero_caja')->whereRaw("TRIM(numero_caja) != ''");
+                    break;
+
+                case 'estado_bueno':
+                    $query->whereRaw("LOWER(TRIM(COALESCE(estado_conservacion, ''))) LIKE 'buen%'");
+                    break;
+
+                case 'anexo_entregado':
+                    $allowedAnexos = [
+                        'doc_formulario_afiliacion',
+                        'doc_autorizacion_datos',
+                        'doc_cedula_pastor',
+                        'doc_cedula_esposa',
+                        'doc_licencia_pastoral',
+                        'doc_registro_matrimonio',
+                        'doc_id_hijos',
+                    ];
+                    if (in_array($valor, $allowedAnexos, true)) {
+                        $query->whereRaw("LOWER(TRIM(COALESCE({$valor}, ''))) = 'entregado'");
+                    }
+                    break;
+            }
+
+            if ($search !== '') {
+                $query->where(function ($q) use ($search) {
+                    $q->where('cedula', 'LIKE', "%{$search}%")
+                      ->orWhere('nombre1', 'LIKE', "%{$search}%")
+                      ->orWhere('nombre2', 'LIKE', "%{$search}%")
+                      ->orWhere('apellido1', 'LIKE', "%{$search}%")
+                      ->orWhere('apellido2', 'LIKE', "%{$search}%")
+                      ->orWhere('radicado', 'LIKE', "%{$search}%")
+                      ->orWhere('distrito_actual', 'LIKE', "%{$search}%")
+                      ->orWhereHas('ciudad', function ($qCiudad) use ($search) {
+                          $qCiudad->where('nombre', 'LIKE', "%{$search}%");
+                      })
+                      ->orWhereHas('distrito', function ($qDistrito) use ($search) {
+                          $qDistrito->where('NOM_DIST', 'LIKE', "%{$search}%");
+                      });
+                });
+            }
+
+            $esModoFiltro = $kpi !== '' || $search !== '';
+            $perPage = $esModoFiltro ? 10 : 5;
+
+            $paginado = $query->latest()->paginate($perPage);
+
+            $items = $paginado->getCollection()->map(function ($asociado) {
+                return [
+                    'id'              => $asociado->id,
+                    'cedula'          => $asociado->cedula,
+                    'nombre_completo' => $asociado->nombre_completo,
+                    'distrito_nombre' => $asociado->distrito?->NOM_DIST ?? $asociado->distrito_actual ?? 'N/A',
+                    'ciudad_nombre'   => $asociado->ciudad?->nombre ?? $asociado->ciudad_distrito ?? 'Sin ciudad',
+                    'especificacion'  => $asociado->especificacion ?? $asociado->estado_pastor ?? 'No definido',
+                    'licencia'        => $asociado->licencia,
+                    'estado'          => $asociado->estado ?? 'Activo',
+                    'show_url'        => route('asociados.maestro.show', $asociado->id),
+                    'edit_url'        => route('asociados.maestro.edit', $asociado->id),
+                    'ubicacion'       => $asociado->ubicacion_carpeta ?? 'No asignada',
+                    'caja'            => $asociado->numero_caja ?? 'N/A',
+                    'folios'          => $asociado->cantidad_folios ?? '0',
+                    'fecha_ingreso'   => $asociado->fecha_ingreso_archivo
+                        ? \Carbon\Carbon::parse($asociado->fecha_ingreso_archivo)->format('d/m/Y')
+                        : 'No registrada',
+                    'conservacion'    => $asociado->estado_conservacion ?? 'No evaluado',
+                    'custodia'        => $asociado->custodia_actual ?? 'Archivo Central',
+                    'observaciones'   => $asociado->observaciones_archivo ?? 'Sin observaciones adicionales.',
+                ];
+            });
+
+            return response()->json([
+                'data'         => $items,
+                'current_page' => $paginado->currentPage(),
+                'last_page'    => $paginado->lastPage(),
+                'total'        => $paginado->total(),
+                'from'         => $paginado->firstItem() ?? 0,
+                'to'           => $paginado->lastItem() ?? 0,
+                'is_filtered'  => $esModoFiltro,
+            ]);
+        }
+
+        // =========================================================================
+        // 2. MODO VISTA: CONSOLIDACIÓN DE KPIs PARA EL TABLERO
+        // =========================================================================
         $metricas = MaeAsociado::selectRaw("
             COUNT(*) as total,
 
@@ -340,8 +575,8 @@ class MaeAsociadoController extends Controller
 
         $conConyugeCount          = (int) ($metricas->con_conyuge_count ?? 0);
         $casadosCount             = (int) ($metricas->casados_count ?? 0);
-        $edadPromedio             =$metricas->edad_promedio ?? 0;
-        $antiguedadPromedio       =$metricas->antiguedad_promedio ?? 0;
+        $edadPromedio             = $metricas->edad_promedio ?? 0;
+        $antiguedadPromedio       = $metricas->antiguedad_promedio ?? 0;
 
         $conCorreoCount           = (int) ($metricas->con_correo_count ?? 0);
         $conWhatsappCount         = (int) ($metricas->con_whatsapp_count ?? 0);
@@ -357,7 +592,7 @@ class MaeAsociadoController extends Controller
         $pendientesCargaEcm       = (int) ($metricas->pendientes_carga_ecm ?? 0);
         $validadosArchivoCount    = (int) ($metricas->validados_archivo_count ?? 0);
         $pendientesValidarArchivo = (int) ($metricas->pendientes_validar_archivo ?? 0);
-        $pendientesValidacionEcm  =$pendientesValidarArchivo;
+        $pendientesValidacionEcm  = $pendientesValidarArchivo;
         $conLinkEcmCount          = (int) ($metricas->con_link_ecm_count ?? 0);
 
         $radicadosCount           = (int) ($metricas->radicados_count ?? 0);
@@ -369,7 +604,6 @@ class MaeAsociadoController extends Controller
         $conNovedadArchivoCount   = (int) ($metricas->con_novedad_archivo_count ?? 0);
         $expedientes100Completos  = (int) ($metricas->expedientes_100_completos ?? 0);
 
-        // 2. Embudo ECM
         $ecmPipeline = [
             'total'      => $total,
             'escaneados' => $escaneadosCount,
@@ -377,7 +611,6 @@ class MaeAsociadoController extends Controller
             'validados'  => $validadosArchivoCount,
         ];
 
-        // 3. Checklist de Soportes Documentales
         $anexosStats = [
             'Formulario Afiliación' => ['ok' => (int) ($metricas->doc_formulario_ok ?? 0), 'campo' => 'doc_formulario_afiliacion'],
             'Autorización Datos'    => ['ok' => (int) ($metricas->doc_autorizacion_ok ?? 0), 'campo' => 'doc_autorizacion_datos'],
@@ -388,7 +621,6 @@ class MaeAsociadoController extends Controller
             'ID Hijos'              => ['ok' => (int) ($metricas->doc_hijos_ok ?? 0), 'campo' => 'doc_id_hijos'],
         ];
 
-        // 4. Agrupaciones Analíticas
         $estadosPastor = MaeAsociado::selectRaw("
                 CASE WHEN estado_pastor IS NULL OR TRIM(estado_pastor) = '' THEN 'Sin Definir' ELSE TRIM(estado_pastor) END as label,
                 COUNT(*) as cantidad
@@ -434,7 +666,6 @@ class MaeAsociadoController extends Controller
             ->pluck('cantidad', 'label')
             ->toArray();
 
-        // 5. Últimos 5 expedientes ingresados
         $ultimosIngresos = MaeAsociado::with([
                 'ciudad:id_ciudad,nombre',
                 'distrito:COD_DIST,NOM_DIST',
