@@ -264,44 +264,224 @@ class MaeAsociadoController extends Controller
 
     public function dashboard()
     {
-        $total = MaeAsociado::count();
+        // Expresiones SQL tolerantes tanto a booleanos (1/0) como a texto ('Sí'/'No')
+        $isEscaneado  = "LOWER(TRIM(CAST(COALESCE(escaneado, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
+        $isCargadoEcm = "LOWER(TRIM(CAST(COALESCE(cargado_ecm, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
+        $isValidado   = "LOWER(TRIM(CAST(COALESCE(validado_archivo, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
 
-        $estadosActivos = ['Activo', 'Vigente'];
-        $estadosInactivos = ['Inactivo', 'Retirado', 'Suspendido'];
+        // 1. Consolidación de KPIs globales en una sola consulta
+        $metricas = MaeAsociado::selectRaw("
+            COUNT(*) as total,
 
-        $activosCount = MaeAsociado::whereIn('estado', $estadosActivos)->count();
-        $inactivosCount = MaeAsociado::whereIn('estado', $estadosInactivos)->count();
+            -- Estado General & Ministerial
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(estado, ''))) IN ('activo', 'vigente', 'a', '1') THEN 1 ELSE 0 END) as activos_count,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(estado, ''))) IN ('inactivo', 'retirado', 'suspendido', 'i', '0') THEN 1 ELSE 0 END) as inactivos_count,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(estado_pastor, ''))) IN ('activo', 'vigente') THEN 1 ELSE 0 END) as pastor_activo_count,
+            SUM(CASE WHEN licencia IS NOT NULL AND TRIM(licencia) != '' THEN 1 ELSE 0 END) as con_licencia_count,
 
-        $estadosPastor = MaeAsociado::selectRaw('COALESCE(estado_pastor, "Sin Definir") as estado_display, count(*) as cantidad')
-            ->groupBy('estado_pastor')
-            ->pluck('cantidad', 'estado_display')
-            ->toArray();
+            -- Demografía y Familia
+            SUM(CASE WHEN cedula_esposa IS NOT NULL AND TRIM(cedula_esposa) != '' THEN 1 ELSE 0 END) as con_conyuge_count,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(estado_civil, ''))) LIKE 'casad%' THEN 1 ELSE 0 END) as casados_count,
+            ROUND(AVG(CASE WHEN fecha_nacimiento IS NOT NULL THEN TIMESTAMPDIFF(YEAR, fecha_nacimiento, CURDATE()) END), 1) as edad_promedio,
+            ROUND(AVG(CASE WHEN fecha_afiliacion IS NOT NULL THEN TIMESTAMPDIFF(YEAR, fecha_afiliacion, CURDATE()) END), 1) as antiguedad_promedio,
 
-        $estadosCiviles = MaeAsociado::selectRaw('estado_civil, count(*) as cantidad')
-            ->whereNotNull('estado_civil')
-            ->where('estado_civil', '!=', '')
-            ->groupBy('estado_civil')
-            ->pluck('cantidad', 'estado_civil')
-            ->toArray();
+            -- Contactabilidad
+            SUM(CASE WHEN correo_pastor IS NOT NULL AND TRIM(correo_pastor) != '' THEN 1 ELSE 0 END) as con_correo_count,
+            SUM(CASE WHEN whatsapp IS NOT NULL AND TRIM(whatsapp) != '' THEN 1 ELSE 0 END) as con_whatsapp_count,
+            SUM(CASE WHEN celular_pastor IS NOT NULL AND TRIM(celular_pastor) != '' THEN 1 ELSE 0 END) as con_celular_count,
 
+            -- Cobertura Territorial
+            COUNT(DISTINCT NULLIF(TRIM(distrito_actual), '')) as distritos_count,
+            COUNT(DISTINCT NULLIF(TRIM(ciudad_distrito), '')) as ciudades_count,
+            COUNT(DISTINCT NULLIF(NULLIF(TRIM(iglesia_actual), ''), '-')) as iglesias_count,
+
+            -- Pipeline ECM & Archivo Digital
+            SUM(CASE WHEN {$isEscaneado} THEN 1 ELSE 0 END) as escaneados_count,
+            SUM(CASE WHEN NOT ({$isEscaneado}) THEN 1 ELSE 0 END) as pendientes_escaneo,
+            SUM(CASE WHEN {$isCargadoEcm} THEN 1 ELSE 0 END) as cargados_ecm_count,
+            SUM(CASE WHEN NOT ({$isCargadoEcm}) THEN 1 ELSE 0 END) as pendientes_carga_ecm,
+            SUM(CASE WHEN {$isValidado} THEN 1 ELSE 0 END) as validados_archivo_count,
+            SUM(CASE WHEN ({$isCargadoEcm}) AND NOT ({$isValidado}) THEN 1 ELSE 0 END) as pendientes_validar_archivo,
+            SUM(CASE WHEN ubicacion_ecm_link IS NOT NULL AND TRIM(ubicacion_ecm_link) != '' THEN 1 ELSE 0 END) as con_link_ecm_count,
+
+            -- Archivo Físico y Topografía
+            SUM(CASE WHEN radicado IS NOT NULL AND TRIM(radicado) != '' THEN 1 ELSE 0 END) as radicados_count,
+            SUM(CASE WHEN radicado IS NULL OR TRIM(radicado) = '' THEN 1 ELSE 0 END) as pendientes_radicado,
+            SUM(CASE WHEN ubicacion_carpeta IS NOT NULL AND TRIM(ubicacion_carpeta) != '' THEN 1 ELSE 0 END) as con_carpeta_count,
+            COALESCE(SUM(COALESCE(cantidad_folios, 0)), 0) as total_folios,
+            COUNT(DISTINCT NULLIF(TRIM(numero_caja), '')) as total_cajas,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(estado_conservacion, ''))) LIKE 'buen%' THEN 1 ELSE 0 END) as conservacion_buena_count,
+            SUM(CASE WHEN observaciones_archivo IS NOT NULL AND TRIM(observaciones_archivo) != '' AND LOWER(TRIM(observaciones_archivo)) != 'bueno' THEN 1 ELSE 0 END) as con_novedad_archivo_count,
+
+            -- Soportes Documentales (7 Anexos)
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_formulario_afiliacion, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_formulario_ok,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_autorizacion_datos, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_autorizacion_ok,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_cedula_pastor, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_cedula_pastor_ok,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_cedula_esposa, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_cedula_esposa_ok,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_licencia_pastoral, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_licencia_ok,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_registro_matrimonio, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_matrimonio_ok,
+            SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_id_hijos, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_hijos_ok,
+            SUM(CASE WHEN
+                LOWER(TRIM(COALESCE(doc_formulario_afiliacion, ''))) = 'entregado' AND
+                LOWER(TRIM(COALESCE(doc_autorizacion_datos, ''))) = 'entregado' AND
+                LOWER(TRIM(COALESCE(doc_cedula_pastor, ''))) = 'entregado' AND
+                LOWER(TRIM(COALESCE(doc_cedula_esposa, ''))) = 'entregado' AND
+                LOWER(TRIM(COALESCE(doc_licencia_pastoral, ''))) = 'entregado' AND
+                LOWER(TRIM(COALESCE(doc_registro_matrimonio, ''))) = 'entregado' AND
+                LOWER(TRIM(COALESCE(doc_id_hijos, ''))) = 'entregado'
+            THEN 1 ELSE 0 END) as expedientes_100_completos
+        ")->first();
+
+        $total                    = (int) ($metricas->total ?? 0);
+        $activosCount             = (int) ($metricas->activos_count ?? 0);
+        $inactivosCount           = (int) ($metricas->inactivos_count ?? 0);
+        $pastorActivoCount        = (int) ($metricas->pastor_activo_count ?? 0);
+        $conLicenciaCount         = (int) ($metricas->con_licencia_count ?? 0);
+
+        $conConyugeCount          = (int) ($metricas->con_conyuge_count ?? 0);
+        $casadosCount             = (int) ($metricas->casados_count ?? 0);
+        $edadPromedio             =$metricas->edad_promedio ?? 0;
+        $antiguedadPromedio       =$metricas->antiguedad_promedio ?? 0;
+
+        $conCorreoCount           = (int) ($metricas->con_correo_count ?? 0);
+        $conWhatsappCount         = (int) ($metricas->con_whatsapp_count ?? 0);
+        $conCelularCount          = (int) ($metricas->con_celular_count ?? 0);
+
+        $distritosCount           = (int) ($metricas->distritos_count ?? 0);
+        $ciudadesCount            = (int) ($metricas->ciudades_count ?? 0);
+        $iglesiasCount            = (int) ($metricas->iglesias_count ?? 0);
+
+        $escaneadosCount          = (int) ($metricas->escaneados_count ?? 0);
+        $pendientesEscaneo        = (int) ($metricas->pendientes_escaneo ?? 0);
+        $cargadosEcmCount         = (int) ($metricas->cargados_ecm_count ?? 0);
+        $pendientesCargaEcm       = (int) ($metricas->pendientes_carga_ecm ?? 0);
+        $validadosArchivoCount    = (int) ($metricas->validados_archivo_count ?? 0);
+        $pendientesValidarArchivo = (int) ($metricas->pendientes_validar_archivo ?? 0);
+        $pendientesValidacionEcm  =$pendientesValidarArchivo;
+        $conLinkEcmCount          = (int) ($metricas->con_link_ecm_count ?? 0);
+
+        $radicadosCount           = (int) ($metricas->radicados_count ?? 0);
+        $pendientesRadicado       = (int) ($metricas->pendientes_radicado ?? 0);
+        $conCarpetaCount          = (int) ($metricas->con_carpeta_count ?? 0);
+        $totalFolios              = (int) ($metricas->total_folios ?? 0);
+        $totalCajas               = (int) ($metricas->total_cajas ?? 0);
+        $conservacionBuenaCount   = (int) ($metricas->conservacion_buena_count ?? 0);
+        $conNovedadArchivoCount   = (int) ($metricas->con_novedad_archivo_count ?? 0);
+        $expedientes100Completos  = (int) ($metricas->expedientes_100_completos ?? 0);
+
+        // 2. Embudo ECM
         $ecmPipeline = [
             'total'      => $total,
-            'escaneados' => MaeAsociado::where('escaneado', true)->count(),
-            'cargados'   => MaeAsociado::where('cargado_ecm', true)->count(),
-            'validados'  => MaeAsociado::where('validado_archivo', true)->count(),
+            'escaneados' => $escaneadosCount,
+            'cargados'   => $cargadosEcmCount,
+            'validados'  => $validadosArchivoCount,
         ];
 
-        $pendientesRadicado = MaeAsociado::whereNull('radicado')->orWhere('radicado', '')->count();
-        $ultimosIngresos = MaeAsociado::with(['ciudad', 'distrito'])->latest()->take(5)->get();
+        // 3. Checklist de Soportes Documentales
+        $anexosStats = [
+            'Formulario Afiliación' => ['ok' => (int) ($metricas->doc_formulario_ok ?? 0), 'campo' => 'doc_formulario_afiliacion'],
+            'Autorización Datos'    => ['ok' => (int) ($metricas->doc_autorizacion_ok ?? 0), 'campo' => 'doc_autorizacion_datos'],
+            'Cédula Pastor'         => ['ok' => (int) ($metricas->doc_cedula_pastor_ok ?? 0), 'campo' => 'doc_cedula_pastor'],
+            'Cédula Cónyuge'        => ['ok' => (int) ($metricas->doc_cedula_esposa_ok ?? 0), 'campo' => 'doc_cedula_esposa'],
+            'Licencia Pastoral'     => ['ok' => (int) ($metricas->doc_licencia_ok ?? 0), 'campo' => 'doc_licencia_pastoral'],
+            'Registro Matrimonio'   => ['ok' => (int) ($metricas->doc_matrimonio_ok ?? 0), 'campo' => 'doc_registro_matrimonio'],
+            'ID Hijos'              => ['ok' => (int) ($metricas->doc_hijos_ok ?? 0), 'campo' => 'doc_id_hijos'],
+        ];
+
+        // 4. Agrupaciones Analíticas
+        $estadosPastor = MaeAsociado::selectRaw("
+                CASE WHEN estado_pastor IS NULL OR TRIM(estado_pastor) = '' THEN 'Sin Definir' ELSE TRIM(estado_pastor) END as label,
+                COUNT(*) as cantidad
+            ")
+            ->groupBy('label')
+            ->orderByDesc('cantidad')
+            ->pluck('cantidad', 'label')
+            ->toArray();
+
+        $especificaciones = MaeAsociado::selectRaw("
+                CASE WHEN especificacion IS NULL OR TRIM(especificacion) = '' THEN 'Sin Especificar' ELSE TRIM(especificacion) END as label,
+                COUNT(*) as cantidad
+            ")
+            ->groupBy('label')
+            ->orderByDesc('cantidad')
+            ->pluck('cantidad', 'label')
+            ->toArray();
+
+        $licencias = MaeAsociado::selectRaw("
+                CASE WHEN licencia IS NULL OR TRIM(licencia) = '' THEN 'Sin Licencia' ELSE TRIM(licencia) END as label,
+                COUNT(*) as cantidad
+            ")
+            ->groupBy('label')
+            ->orderByDesc('cantidad')
+            ->pluck('cantidad', 'label')
+            ->toArray();
+
+        $estadosCiviles = MaeAsociado::selectRaw("
+                CASE WHEN estado_civil IS NULL OR TRIM(estado_civil) = '' THEN 'Sin Dato' ELSE TRIM(estado_civil) END as label,
+                COUNT(*) as cantidad
+            ")
+            ->groupBy('label')
+            ->orderByDesc('cantidad')
+            ->pluck('cantidad', 'label')
+            ->toArray();
+
+        $estadosConservacion = MaeAsociado::selectRaw("
+                CASE WHEN estado_conservacion IS NULL OR TRIM(estado_conservacion) = '' THEN 'Sin Evaluar' ELSE TRIM(estado_conservacion) END as label,
+                COUNT(*) as cantidad
+            ")
+            ->groupBy('label')
+            ->orderByDesc('cantidad')
+            ->pluck('cantidad', 'label')
+            ->toArray();
+
+        // 5. Últimos 5 expedientes ingresados
+        $ultimosIngresos = MaeAsociado::with([
+                'ciudad:id_ciudad,nombre',
+                'distrito:COD_DIST,NOM_DIST',
+            ])
+            ->latest()
+            ->take(5)
+            ->get();
 
         return view('asociados.dashboard', compact(
             'total',
             'activosCount',
             'inactivosCount',
-            'estadosPastor',
-            'estadosCiviles',
-            'ecmPipeline',
+            'pastorActivoCount',
+            'conLicenciaCount',
+            'conConyugeCount',
+            'casadosCount',
+            'edadPromedio',
+            'antiguedadPromedio',
+            'conCorreoCount',
+            'conWhatsappCount',
+            'conCelularCount',
+            'distritosCount',
+            'ciudadesCount',
+            'iglesiasCount',
+            'escaneadosCount',
+            'pendientesEscaneo',
+            'cargadosEcmCount',
+            'pendientesCargaEcm',
+            'validadosArchivoCount',
+            'pendientesValidarArchivo',
+            'pendientesValidacionEcm',
+            'conLinkEcmCount',
+            'radicadosCount',
             'pendientesRadicado',
+            'conCarpetaCount',
+            'totalFolios',
+            'totalCajas',
+            'conservacionBuenaCount',
+            'conNovedadArchivoCount',
+            'expedientes100Completos',
+            'ecmPipeline',
+            'anexosStats',
+            'estadosPastor',
+            'especificaciones',
+            'licencias',
+            'estadosCiviles',
+            'estadosConservacion',
             'ultimosIngresos'
         ));
     }
