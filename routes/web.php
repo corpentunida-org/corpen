@@ -1895,7 +1895,7 @@ Route::middleware(['auth'])
     ->name('asociados.')
     ->group(function () {
 
-        // 0. DASHBOARD E INDICADORES
+        // 0. DASHBOARD E INDICADORES (Vista y filtrado AJAX de KPIs/Gráficos)
         Route::get('tablero', [MaeAsociadoController::class, 'dashboard'])
             ->name('dashboard');
 
