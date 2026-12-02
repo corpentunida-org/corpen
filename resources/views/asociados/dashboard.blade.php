@@ -1,3 +1,4 @@
+{{-- views/asociados/dashboard.blade.php --}}
 <x-base-layout>
     <div class="task-index-wrapper exec-board pb-5" style="min-height: 100vh; background-color: #f8fafc;">
         <!-- ==========================================
@@ -46,7 +47,7 @@
                 <h1 class="h4 fw-bold mb-1" style="color: #0f172a; letter-spacing: -0.4px;">Tablero Estratégico ECM</h1>
                 <p class="text-muted mb-0" style="font-size: 0.82rem;">
                     Haga clic en cualquier KPI o segmento para filtrar la tabla inferior ·
-                    <span class="d-none d-md-inline text-secondary fst-italic">Pase el cursor para ver su columna en <code>MaeAsociado</code>.</span>
+                    <span class="d-none d-md-inline text-secondary fst-italic">Pase el cursor para ver su columna en <code>mae_asociados</code>.</span>
                 </p>
             </div>
             <div class="header-actions d-flex flex-wrap gap-2 w-100 w-lg-auto justify-content-start justify-content-lg-end no-print">
@@ -95,15 +96,15 @@
             <div class="accordion exec-accordion" id="kpiCategoriesAccordion">
 
                 <!-- ==========================================
-                     CATEGORÍA 01: POBLACIÓN Y ESTATUS MINISTERIAL
+                     CATEGORÍA 01: POBLACIÓN Y PERFIL MINISTERIAL
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat01">
                         <button class="accordion-button exec-acc-btn" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCat01" aria-expanded="true" aria-controls="collapseCat01">
                             <span class="exec-acc-num">01</span>
-                            <span class="exec-acc-title">Población y Estatus Ministerial</span>
+                            <span class="exec-acc-title">Población y Perfil Ministerial</span>
                             <span class="exec-acc-summary ms-auto me-3 d-none d-sm-inline">
-                                Total: <strong>{{ number_format($total) }}</strong> · Activos: <strong>{{ $pct($activosCount) }}%</strong>
+                                Total: <strong>{{ number_format($total) }}</strong> · Expedientes Activos: <strong>{{ $pct($activosCount) }}%</strong>
                             </span>
                         </button>
                     </h2>
@@ -112,55 +113,55 @@
                             <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
                                 <!-- 1. Población Total -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="total" data-kpi-title="Población Total" data-campos="id" data-desc="Clic para listar todo el directorio en la tabla inferior">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="total" data-kpi-title="Población Total" data-campos="id" data-desc="Todos los registros en mae_asociados">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Población Total</span>
                                             <span class="kpi-exec-tag">100%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($total) }}</div>
-                                        <div class="kpi-exec-foot">Registros en directorio</div>
+                                        <div class="kpi-exec-foot">Expedientes registrados</div>
                                     </div>
                                 </div>
 
-                                <!-- 2. Expedientes Activos -->
+                                <!-- 2. Expedientes Activos (campo estado) -->
                                 <div class="col">
-                                    <div class="kpi-exec accent-emerald kpi-clickable" data-kpi="activos" data-kpi-title="Estado Activo" data-campos="estado" data-desc="Clic para filtrar asociados Activos / Vigentes">
+                                    <div class="kpi-exec accent-emerald kpi-clickable" data-kpi="activos" data-kpi-title="Expedientes Activos (estado)" data-campos="estado" data-desc="Columna estado = Activo">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Estado Activo</span>
                                             <span class="kpi-exec-tag tag-emerald">{{ $pct($activosCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($activosCount) }}</div>
-                                        <div class="kpi-exec-foot">Activo / Vigente</div>
+                                        <div class="kpi-exec-foot">Columna estado: Activo</div>
                                     </div>
                                 </div>
 
-                                <!-- 3. Inactivos / Retirados -->
+                                <!-- 3. Inactivos / Retirados (campo estado) -->
                                 <div class="col">
-                                    <div class="kpi-exec accent-rose kpi-clickable" data-kpi="inactivos" data-kpi-title="Inactivos / Retirados" data-campos="estado" data-desc="Clic para filtrar asociados Inactivos, Retirados o Suspendidos">
+                                    <div class="kpi-exec accent-rose kpi-clickable" data-kpi="inactivos" data-kpi-title="Inactivos / Retirados (estado)" data-campos="estado" data-desc="Columna estado = Inactivo / Retirado / Suspendido">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Inactivos / Ret.</span>
                                             <span class="kpi-exec-tag tag-rose">{{ $pct($inactivosCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($inactivosCount) }}</div>
-                                        <div class="kpi-exec-foot">Inactivo / Retirado / Susp.</div>
+                                        <div class="kpi-exec-foot">Columna estado: Inactivo / Ret.</div>
                                     </div>
                                 </div>
 
-                                <!-- 4. Pastor Activo -->
+                                <!-- 4. Estatus Pastoral (campo estado_pastor = Activo) -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="pastor_activo" data-kpi-title="Pastor Activo" data-campos="estado_pastor" data-desc="Clic para filtrar asociados con estado_pastor Activo">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="pastor_activo" data-kpi-title="Estatus Pastoral: Activo" data-campos="estado_pastor" data-desc="Columna estado_pastor = Activo">
                                         <div class="kpi-exec-head">
-                                            <span class="kpi-exec-label">Pastor Activo</span>
+                                            <span class="kpi-exec-label">Estatus Pastoral</span>
                                             <span class="kpi-exec-tag">{{ $pct($pastorActivoCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($pastorActivoCount) }}</div>
-                                        <div class="kpi-exec-foot">En ejercicio ministerial</div>
+                                        <div class="kpi-exec-foot">estado_pastor = Activo (de {{ number_format($activosCount) }} act.)</div>
                                     </div>
                                 </div>
 
-                                <!-- 5. Especificación Principal -->
+                                <!-- 5. Rol Mayoritario (campo especificacion) -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="especificacion" data-kpi-valor="{{ $topEspecLabel }}" data-kpi-title="Rol: {{ $topEspecLabel }}" data-campos="especificacion" data-desc="Clic para filtrar asociados con rol {{ $topEspecLabel }}">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="especificacion" data-kpi-valor="{{ $topEspecLabel }}" data-kpi-title="Rol: {{ $topEspecLabel }}" data-campos="especificacion" data-desc="Valor más frecuente en especificacion">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Rol Mayoritario</span>
                                             <span class="kpi-exec-tag">{{ $pct($topEspecVal) }}%</span>
@@ -170,9 +171,9 @@
                                     </div>
                                 </div>
 
-                                <!-- 6. Con Licencia Pastoral -->
+                                <!-- 6. Con Licencia Pastoral (campo licencia) -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_licencia" data-kpi-title="Con Licencia Pastoral" data-campos="licencia" data-desc="Clic para filtrar asociados con licencia pastoral asignada">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_licencia" data-kpi-title="Con Licencia Pastoral" data-campos="licencia" data-desc="Expedientes con licencia registrada">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Con Licencia</span>
                                             <span class="kpi-exec-tag">{{ $pct($conLicenciaCount) }}%</span>
@@ -187,13 +188,13 @@
                 </div>
 
                 <!-- ==========================================
-                     CATEGORÍA 02: DEMOGRAFÍA, NÚCLEO FAMILIAR Y COBERTURA
+                     CATEGORÍA 02: DEMOGRAFÍA, FAMILIA Y COBERTURA
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat02">
                         <button class="accordion-button exec-acc-btn collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCat02" aria-expanded="false" aria-controls="collapseCat02">
                             <span class="exec-acc-num">02</span>
-                            <span class="exec-acc-title">Demografía, Núcleo Familiar y Cobertura</span>
+                            <span class="exec-acc-title">Demografía, Familia y Cobertura</span>
                             <span class="exec-acc-summary ms-auto me-3 d-none d-sm-inline">
                                 Cónyuge: <strong>{{ $pct($conConyugeCount) }}%</strong> · Distritos: <strong>{{ $distritosCount }}</strong>
                             </span>
@@ -202,9 +203,9 @@
                     <div id="collapseCat02" class="accordion-collapse collapse" aria-labelledby="headingCat02" data-bs-parent="#kpiCategoriesAccordion">
                         <div class="accordion-body p-3">
                             <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
-                                <!-- 7. Con Cónyuge Registrado -->
+                                <!-- 7. Con Cónyuge -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_conyuge" data-kpi-title="Con Cónyuge Registrado" data-campos="cedula_esposa, nombre_esposa" data-desc="Clic para filtrar expedientes con cédula de cónyuge">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_conyuge" data-kpi-title="Con Cónyuge Registrado" data-campos="cedula_esposa, nombre_esposa" data-desc="Expedientes con cédula de cónyuge">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Con Cónyuge</span>
                                             <span class="kpi-exec-tag">{{ $pct($conConyugeCount) }}%</span>
@@ -214,9 +215,9 @@
                                     </div>
                                 </div>
 
-                                <!-- 8. Estado Civil Principal -->
+                                <!-- 8. Estado Civil Top -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="estado_civil" data-kpi-valor="{{ $topCivilLabel }}" data-kpi-title="Estado Civil: {{ $topCivilLabel }}" data-campos="estado_civil" data-desc="Clic para filtrar asociados con estado civil {{ $topCivilLabel }}">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="estado_civil" data-kpi-valor="{{ $topCivilLabel }}" data-kpi-title="Estado Civil: {{ $topCivilLabel }}" data-campos="estado_civil" data-desc="Estado civil más frecuente">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Estado Civil Top</span>
                                             <span class="kpi-exec-tag">{{ $pct($topCivilVal) }}%</span>
@@ -228,33 +229,33 @@
 
                                 <!-- 9. Edad Promedio -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_nacimiento" data-kpi-title="Con Fecha de Nacimiento" data-campos="fecha_nacimiento" data-desc="Clic para ver asociados con fecha de nacimiento registrada">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_nacimiento" data-kpi-title="Con Fecha de Nacimiento" data-campos="fecha_nacimiento" data-desc="Calculado desde fecha_nacimiento">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Edad Promedio</span>
                                             <span class="kpi-exec-tag">Años</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ $edadPromedio }}</div>
-                                        <div class="kpi-exec-foot">Media etaria calculada</div>
+                                        <div class="kpi-exec-foot">Media etaria</div>
                                     </div>
                                 </div>
 
-                                <!-- 10. Antigüedad Ministerial -->
+                                <!-- 10. Antigüedad Promedio -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_afiliacion" data-kpi-title="Con Fecha de Afiliación" data-campos="fecha_afiliacion" data-desc="Clic para ver asociados con fecha de afiliación registrada">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_afiliacion" data-kpi-title="Con Fecha de Afiliación" data-campos="fecha_afiliacion" data-desc="Calculado desde fecha_afiliacion">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Antigüedad Prom.</span>
                                             <span class="kpi-exec-tag">Años</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ $antiguedadPromedio }}</div>
-                                        <div class="kpi-exec-foot">Desde fecha afiliación</div>
+                                        <div class="kpi-exec-foot">Desde afiliación</div>
                                     </div>
                                 </div>
 
                                 <!-- 11. Distritos / Ciudades -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_distrito" data-kpi-title="Con Distrito Asignado" data-campos="distrito_actual, ciudad_distrito, iglesia_actual" data-desc="Clic para filtrar expedientes con distrito asignado">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_distrito" data-kpi-title="Con Distrito Asignado" data-campos="distrito_actual, ciudad_distrito, iglesia_actual" data-desc="Distritos y ciudades en mae_asociados">
                                         <div class="kpi-exec-head">
-                                            <span class="kpi-exec-label">Distritos / Ciudades</span>
+                                            <span class="kpi-exec-label">Distritos / Ciud.</span>
                                             <span class="kpi-exec-tag">Geo</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ $distritosCount }} <span class="kpi-exec-sep">/ {{ $ciudadesCount }}</span></div>
@@ -262,15 +263,15 @@
                                     </div>
                                 </div>
 
-                                <!-- 12. Contactabilidad Digital -->
+                                <!-- 12. WhatsApp / Email -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_contacto" data-kpi-title="Con WhatsApp o Correo" data-campos="whatsapp, correo_pastor, celular_pastor" data-desc="Clic para filtrar expedientes con WhatsApp o correo registrado">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_contacto" data-kpi-title="Con WhatsApp o Correo" data-campos="whatsapp, correo_pastor, celular_pastor" data-desc="Canales de contacto registrados">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">WhatsApp / Email</span>
                                             <span class="kpi-exec-tag">{{ $pct($conWhatsappCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($conWhatsappCount) }} <span class="kpi-exec-sep">/ {{ number_format($conCorreoCount) }}</span></div>
-                                        <div class="kpi-exec-foot">Cobertura de contacto</div>
+                                        <div class="kpi-exec-foot">WhatsApp vs. correo</div>
                                     </div>
                                 </div>
                             </div>
@@ -279,48 +280,36 @@
                 </div>
 
                 <!-- ==========================================
-                     CATEGORÍA 03: TRAZABILIDAD DIGITAL Y AUDITORÍA ECM
+                     CATEGORÍA 03: TRAZABILIDAD DIGITAL Y SOPORTES
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat03">
                         <button class="accordion-button exec-acc-btn collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCat03" aria-expanded="false" aria-controls="collapseCat03">
                             <span class="exec-acc-num">03</span>
-                            <span class="exec-acc-title">Trazabilidad Digital y Auditoría ECM</span>
+                            <span class="exec-acc-title">Trazabilidad Digital y Soportes</span>
                             <span class="exec-acc-summary ms-auto me-3 d-none d-sm-inline">
-                                Validado Archivo: <strong class="text-success">{{ $pct($validadosArchivoCount) }}%</strong> · Por Validar: <strong>{{ number_format($pendientesValidarArchivo) }}</strong>
+                                Validado: <strong class="text-success">{{ $pct($validadosArchivoCount) }}%</strong> · Por Validar: <strong>{{ number_format($pendientesValidarArchivo) }}</strong>
                             </span>
                         </button>
                     </h2>
                     <div id="collapseCat03" class="accordion-collapse collapse" aria-labelledby="headingCat03" data-bs-parent="#kpiCategoriesAccordion">
                         <div class="accordion-body p-3">
-                            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
-                                <!-- 13. Escaneados -->
+                            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-2 row-cols-xl-4 g-2">
+                                <!-- 13. Cargados ECM -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="escaneados" data-kpi-title="Escaneados" data-campos="escaneado" data-desc="Clic para filtrar expedientes escaneados">
-                                        <div class="kpi-exec-head">
-                                            <span class="kpi-exec-label">Escaneados</span>
-                                            <span class="kpi-exec-tag">{{ $pct($escaneadosCount) }}%</span>
-                                        </div>
-                                        <div class="kpi-exec-val">{{ number_format($escaneadosCount) }}</div>
-                                        <div class="kpi-exec-foot">{{ number_format($pendientesEscaneo) }} sin escanear</div>
-                                    </div>
-                                </div>
-
-                                <!-- 14. Cargados ECM -->
-                                <div class="col">
-                                    <div class="kpi-exec accent-slate kpi-clickable" data-kpi="cargados_ecm" data-kpi-title="Cargados en ECM" data-campos="cargado_ecm" data-desc="Clic para filtrar expedientes cargados en plataforma ECM">
+                                    <div class="kpi-exec accent-slate kpi-clickable" data-kpi="cargados_ecm" data-kpi-title="Cargados en ECM" data-campos="cargado_ecm, escaneado" data-desc="Expedientes cargados en plataforma ECM">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Cargados ECM</span>
                                             <span class="kpi-exec-tag">{{ $pct($cargadosEcmCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($cargadosEcmCount) }}</div>
-                                        <div class="kpi-exec-foot">{{ number_format($pendientesCargaEcm) }} sin cargar</div>
+                                        <div class="kpi-exec-foot">{{ number_format($escaneadosCount) }} escaneados · {{ number_format($pendientesCargaEcm) }} sin cargar</div>
                                     </div>
                                 </div>
 
-                                <!-- 15. Validado Archivo -->
+                                <!-- 14. Validado Archivo -->
                                 <div class="col">
-                                    <div class="kpi-exec accent-emerald kpi-clickable" data-kpi="validado_archivo" data-kpi-title="Validado Archivo" data-campos="validado_archivo, cargado_ecm" data-desc="Clic para filtrar expedientes validados por archivo">
+                                    <div class="kpi-exec accent-emerald kpi-clickable" data-kpi="validado_archivo" data-kpi-title="Validado Archivo" data-campos="validado_archivo" data-desc="Expedientes validados por archivo">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label fw-bold" style="color: #0f172a;">Validado Archivo</span>
                                             <span class="kpi-exec-tag tag-emerald">{{ $pct($validadosArchivoCount) }}%</span>
@@ -329,43 +318,31 @@
                                         <div class="progress my-1" style="height: 3px; background: #e2e8f0;">
                                             <div class="progress-bar" style="width: {{ $pct($validadosArchivoCount) }}%; background-color: #059669;"></div>
                                         </div>
-                                        <div class="kpi-exec-foot">{{ number_format($pendientesValidarArchivo) }} cargados por validar</div>
+                                        <div class="kpi-exec-foot">Aprobados en auditoría</div>
                                     </div>
                                 </div>
 
-                                <!-- 16. Pendientes Validación ECM -->
+                                <!-- 15. Por Validar ECM -->
                                 <div class="col">
-                                    <div class="kpi-exec accent-amber kpi-clickable" data-kpi="por_validar_ecm" data-kpi-title="Por Validar en ECM" data-campos="validado_archivo, cargado_ecm" data-desc="Clic para filtrar expedientes cargados sin validación">
+                                    <div class="kpi-exec accent-amber kpi-clickable" data-kpi="por_validar_ecm" data-kpi-title="Por Validar en ECM" data-campos="cargado_ecm, validado_archivo" data-desc="Cargados en ECM pendientes de validación">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Por Validar ECM</span>
                                             <span class="kpi-exec-tag tag-amber">Cola</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($pendientesValidarArchivo) }}</div>
-                                        <div class="kpi-exec-foot">Subidos sin aprobación</div>
+                                        <div class="kpi-exec-foot">{{ number_format($conLinkEcmCount) }} con enlace ECM</div>
                                     </div>
                                 </div>
 
-                                <!-- 17. Con Link ECM -->
+                                <!-- 16. 7/7 Soportes OK -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_link_ecm" data-kpi-title="Con Link ECM" data-campos="ubicacion_ecm_link" data-desc="Clic para filtrar expedientes con URL directa al ECM">
-                                        <div class="kpi-exec-head">
-                                            <span class="kpi-exec-label">Con Link ECM</span>
-                                            <span class="kpi-exec-tag">{{ $pct($conLinkEcmCount) }}%</span>
-                                        </div>
-                                        <div class="kpi-exec-val">{{ number_format($conLinkEcmCount) }}</div>
-                                        <div class="kpi-exec-foot">Enlace directo activo</div>
-                                    </div>
-                                </div>
-
-                                <!-- 18. Expedientes 100% Completos -->
-                                <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="soportes_completos" data-kpi-title="7/7 Soportes Entregados" data-campos="doc_formulario_afiliacion, doc_autorizacion_datos, doc_cedula_pastor, doc_cedula_esposa, doc_licencia_pastoral, doc_registro_matrimonio, doc_id_hijos" data-desc="Clic para filtrar expedientes con los 7 anexos entregados">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="soportes_completos" data-kpi-title="7/7 Soportes Entregados" data-campos="doc_formulario_afiliacion, doc_autorizacion_datos, doc_cedula_pastor, doc_cedula_esposa, doc_licencia_pastoral, doc_registro_matrimonio, doc_id_hijos" data-desc="7 anexos marcados como Entregado">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">7/7 Soportes OK</span>
                                             <span class="kpi-exec-tag">{{ $pct($expedientes100Completos) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($expedientes100Completos) }}</div>
-                                        <div class="kpi-exec-foot">Anexos entregados al 100%</div>
+                                        <div class="kpi-exec-foot">Anexos completos al 100%</div>
                                     </div>
                                 </div>
                             </div>
@@ -374,13 +351,13 @@
                 </div>
 
                 <!-- ==========================================
-                     CATEGORÍA 04: ARCHIVO FÍSICO, CUSTODIA Y TOPOGRAFÍA
+                     CATEGORÍA 04: ARCHIVO FÍSICO Y CUSTODIA
                      ========================================== -->
                 <div class="accordion-item exec-acc-item mb-2">
                     <h2 class="accordion-header" id="headingCat04">
                         <button class="accordion-button exec-acc-btn collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseCat04" aria-expanded="false" aria-controls="collapseCat04">
                             <span class="exec-acc-num">04</span>
-                            <span class="exec-acc-title">Archivo Físico, Custodia y Topografía</span>
+                            <span class="exec-acc-title">Archivo Físico y Custodia</span>
                             <span class="exec-acc-summary ms-auto me-3 d-none d-sm-inline">
                                 Radicados: <strong>{{ $pct($radicadosCount) }}%</strong> · Folios: <strong>{{ number_format($totalFolios) }}</strong> · Cajas: <strong>{{ number_format($totalCajas) }}</strong>
                             </span>
@@ -388,46 +365,34 @@
                     </h2>
                     <div id="collapseCat04" class="accordion-collapse collapse" aria-labelledby="headingCat04" data-bs-parent="#kpiCategoriesAccordion">
                         <div class="accordion-body p-3">
-                            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-6 g-2">
-                                <!-- 19. Radicados -->
+                            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-2 row-cols-xl-4 g-2">
+                                <!-- 17. Radicados -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="radicados" data-kpi-title="Expedientes Radicados" data-campos="radicado" data-desc="Clic para filtrar expedientes con código de radicado">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="radicados" data-kpi-title="Expedientes Radicados" data-campos="radicado" data-desc="Columna radicado diligenciada">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Radicados</span>
                                             <span class="kpi-exec-tag">{{ $pct($radicadosCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($radicadosCount) }}</div>
-                                        <div class="kpi-exec-foot">Con código asignado</div>
+                                        <div class="kpi-exec-foot">{{ number_format($pendientesRadicado) }} sin radicado</div>
                                     </div>
                                 </div>
 
-                                <!-- 20. Sin Radicar -->
+                                <!-- 18. Con Carpeta -->
                                 <div class="col">
-                                    <div class="kpi-exec accent-rose kpi-clickable" data-kpi="sin_radicar" data-kpi-title="Sin Radicar" data-campos="radicado" data-desc="Clic para filtrar expedientes pendientes de radicado">
-                                        <div class="kpi-exec-head">
-                                            <span class="kpi-exec-label">Sin Radicar</span>
-                                            <span class="kpi-exec-tag tag-rose">{{ $pct($pendientesRadicado) }}%</span>
-                                        </div>
-                                        <div class="kpi-exec-val">{{ number_format($pendientesRadicado) }}</div>
-                                        <div class="kpi-exec-foot">Sin código de archivo</div>
-                                    </div>
-                                </div>
-
-                                <!-- 21. Con Ubicación Carpeta -->
-                                <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_carpeta" data-kpi-title="Con Ubicación de Carpeta" data-campos="ubicacion_carpeta" data-desc="Clic para filtrar expedientes con carpeta asignada">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_carpeta" data-kpi-title="Con Ubicación de Carpeta" data-campos="ubicacion_carpeta, numero_caja" data-desc="Expedientes con ubicación de carpeta">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Con Carpeta</span>
                                             <span class="kpi-exec-tag">{{ $pct($conCarpetaCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($conCarpetaCount) }}</div>
-                                        <div class="kpi-exec-foot">Signatura topográfica</div>
+                                        <div class="kpi-exec-foot">{{ number_format($totalCajas) }} cajas en archivo</div>
                                     </div>
                                 </div>
 
-                                <!-- 22. Folios Totales -->
+                                <!-- 19. Folios Totales -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_folios" data-kpi-title="Con Folios Inventariados" data-campos="cantidad_folios" data-desc="Clic para filtrar expedientes con folios registrados">
+                                    <div class="kpi-exec kpi-clickable" data-kpi="con_folios" data-kpi-title="Folios Inventariados" data-campos="cantidad_folios" data-desc="Suma de cantidad_folios">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Folios Totales</span>
                                             <span class="kpi-exec-tag">Físico</span>
@@ -437,24 +402,12 @@
                                     </div>
                                 </div>
 
-                                <!-- 23. Cajas en Custodia -->
+                                <!-- 20. Estado Bueno -->
                                 <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="con_caja" data-kpi-title="Con Caja Asignada" data-campos="numero_caja, custodia_actual" data-desc="Clic para filtrar expedientes ubicados en caja">
-                                        <div class="kpi-exec-head">
-                                            <span class="kpi-exec-label">Cajas Archivo</span>
-                                            <span class="kpi-exec-tag">Unid.</span>
-                                        </div>
-                                        <div class="kpi-exec-val">{{ number_format($totalCajas) }}</div>
-                                        <div class="kpi-exec-foot">Unidades de conservación</div>
-                                    </div>
-                                </div>
-
-                                <!-- 24. Conservación Óptima -->
-                                <div class="col">
-                                    <div class="kpi-exec kpi-clickable" data-kpi="estado_bueno" data-kpi-title="Conservación: Bueno" data-campos="estado_conservacion, observaciones_archivo" data-desc="Clic para filtrar expedientes en buen estado de conservación">
+                                    <div class="kpi-exec accent-emerald kpi-clickable" data-kpi="estado_bueno" data-kpi-title="Conservación: Bueno" data-campos="estado_conservacion, observaciones_archivo" data-desc="Estado físico Bueno en archivo">
                                         <div class="kpi-exec-head">
                                             <span class="kpi-exec-label">Estado Bueno</span>
-                                            <span class="kpi-exec-tag">{{ $pct($conservacionBuenaCount) }}%</span>
+                                            <span class="kpi-exec-tag tag-emerald">{{ $pct($conservacionBuenaCount) }}%</span>
                                         </div>
                                         <div class="kpi-exec-val">{{ number_format($conservacionBuenaCount) }}</div>
                                         <div class="kpi-exec-foot">{{ number_format($conNovedadArchivoCount) }} con observación</div>
@@ -720,12 +673,12 @@
     </div>
 
     <!-- ==========================================
-         TOOLTIP FLOTANTE ANTI-DESBORDAMIENTO (MaeAsociado)
+         TOOLTIP FLOTANTE ANTI-DESBORDAMIENTO (mae_asociados)
          ========================================== -->
     <div id="kpi-field-tooltip" class="kpi-field-tooltip shadow-lg no-print" style="display: none;">
         <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
             <span class="text-uppercase fw-bold" style="font-size: 0.6rem; letter-spacing: 0.8px; color: #94a3b8;">
-                <i class="fas fa-database me-1"></i> MaeAsociado
+                <i class="fas fa-database me-1"></i> mae_asociados
             </span>
             <button type="button" id="copy-field-btn" class="btn btn-sm py-0 px-1 border-0" style="font-size: 0.66rem; color: #cbd5e1;" title="Copiar nombre de columna">
                 <i class="far fa-copy me-1"></i><span id="copy-field-text">Copiar</span>
@@ -785,7 +738,6 @@
 
     <!-- ESTILOS EJECUTIVOS, ACORDEÓN, TOOLTIP Y PDF -->
     <style>
-        /* Barra superior plana y limpia */
         .ecm-top-menubar .ecm-nav-link {
             display: inline-flex;
             align-items: center;
@@ -810,7 +762,6 @@
             background-color: #f8fafc !important;
         }
 
-        /* Acordeón Corporativo Minimalista */
         .exec-accordion .exec-acc-item {
             background-color: #ffffff;
             border: 1px solid #e2e8f0 !important;
@@ -858,7 +809,6 @@
             color: #64748b;
         }
 
-        /* Tarjetas KPI Minimalistas */
         .kpi-exec {
             background: #ffffff;
             border: 1px solid #e2e8f0;
@@ -960,7 +910,6 @@
             background-color: #f8fafc;
         }
 
-        /* Tooltip Flotante Fixed */
         .kpi-field-tooltip {
             position: fixed;
             z-index: 10500;
@@ -984,7 +933,6 @@
             transition: opacity 0.15s ease-in-out;
         }
 
-        /* Paginación sobria corporativa */
         .pagination .page-link {
             color: #0f172a;
             border-color: #e2e8f0;
@@ -996,9 +944,6 @@
             color: #ffffff;
         }
 
-        /* =====================================================================
-           SANDBOX AISLADO EN (0,0) DEL BODY PARA CAPTURA DE PDF SIN SIDEBAR
-           ===================================================================== */
         .pdf-sandbox-wrapper {
             position: absolute;
             top: 0;
@@ -1048,6 +993,11 @@
             flex: 0 0 auto !important;
             width: 33.333333% !important;
             max-width: 33.333333% !important;
+        }
+        .pdf-export-mode .row-cols-xl-4 > * {
+            flex: 0 0 auto !important;
+            width: 50% !important;
+            max-width: 50% !important;
         }
         .pdf-export-mode .text-truncate,
         .pdf-export-mode .kpi-exec-label,

@@ -1,3 +1,4 @@
+{{-- resources/views/asociados/excel-sync.blade.php --}}
 <x-base-layout>
     <div class="task-index-wrapper exec-sync-board pb-5" style="background-color: #f8fafc; min-height: 100vh;">
         <!-- ==========================================
@@ -41,13 +42,13 @@
                             <i class="fas fa-sync-alt me-1"></i> Sincronización Masiva
                         </span>
                         <span class="text-muted small" style="font-size: 0.75rem;">
-                            ECM <span class="mx-1">/</span> <strong class="text-dark">Excel y Estados (MaeTerceros)</strong>
+                            ECM <span class="mx-1">/</span> <strong class="text-dark">Excel y Cuadratura de Estados (MaeTerceros)</strong>
                         </span>
                     </div>
 
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <h1 class="h4 fw-bold m-0" style="color: #0f172a; letter-spacing: -0.4px;">
-                            Gestión Masiva y Estados de Asociados
+                            Gestión Masiva y Cuadratura de Estados
                         </h1>
                     </div>
                 </div>
@@ -172,14 +173,14 @@
         </div>
 
         <!-- =====================================================================
-             SECCIÓN 02: VALIDACIÓN Y ACTUALIZACIÓN DE ESTADOS DESDE TERCEROS (ENCOGIBLE)
+             SECCIÓN 02: CUADRATURA DE ESTADOS DESDE TERCEROS (ENCOGIBLE)
              ===================================================================== -->
         <div class="card shadow-none border mb-4 rounded-3 overflow-hidden" style="border-color: #e2e8f0 !important;">
             <div class="card-header bg-white border-0 p-0">
                 <div class="d-flex flex-column flex-md-row justify-content-between align-items-stretch align-items-md-center px-3 px-md-4 py-2 gap-2">
                     <button type="button" class="sec-collapse-trigger text-start bg-white border-0 p-1 d-flex align-items-center gap-2" data-bs-toggle="collapse" data-bs-target="#collapseEstadosBlock" aria-expanded="true" aria-controls="collapseEstadosBlock">
                         <span class="exec-sec-num">02</span>
-                        <span class="text-dark fw-bold" style="font-size: 0.85rem;">Validación y Actualización de Estados (MaeTerceros)</span>
+                        <span class="text-dark fw-bold" style="font-size: 0.85rem;">Cuadratura de Estados (estado ↔ estado_pastor desde MaeTerceros)</span>
                         <span class="text-muted small d-none d-sm-inline">· <code>cedula = cod_ter</code></span>
                         <span class="sec-chevron-box text-secondary ms-1"><i class="fas fa-chevron-down"></i></span>
                     </button>
@@ -224,21 +225,21 @@
 
                         <div class="row g-3 align-items-end">
                             <div class="col-md-5">
-                                <label class="form-label small fw-semibold text-secondary mb-1">Alcance de actualización</label>
+                                <label class="form-label small fw-semibold text-secondary mb-1">Alcance de cuadratura</label>
                                 <select name="alcance" class="form-select form-select-sm" required>
-                                    <option value="diferencias" selected>Solo registros donde el estado difiere de MaeTerceros</option>
+                                    <option value="diferencias" selected>Solo registros donde estado difiere de MaeTerceros</option>
                                     <option value="todos">Todos los asociados que existan en MaeTerceros</option>
                                 </select>
                             </div>
                             <div class="col-md-5">
-                                <label class="form-label small fw-semibold text-secondary mb-1">Mapeo de estados (MaeTerceros.estado)</label>
-                                <div class="form-control form-control-sm bg-light text-muted" style="font-size: 0.78rem;">
-                                    <code>A / ACTIVO / 1</code> → <strong>Activo</strong> · <code>I / INACTIVO / 0</code> → <strong>Inactivo</strong>
+                                <label class="form-label small fw-semibold text-secondary mb-1">Regla simétrica (estado y estado_pastor)</label>
+                                <div class="form-control form-control-sm bg-light text-muted" style="font-size: 0.76rem;">
+                                    <code>A / ACTIVO / 1</code> → <strong>Activo</strong> · <code>I / INACTIVO / 0</code> → <strong>Inactivo</strong> (cuadra <code>estado_pastor</code>)
                                 </div>
                             </div>
                             <div class="col-md-2 d-grid">
                                 <button type="button" class="btn btn-sm btn-dark fw-semibold py-2" id="btnAbrirModalEstados">
-                                    <i class="fas fa-check-double me-1 text-info"></i>Aplicar
+                                    <i class="fas fa-check-double me-1 text-info"></i>Cuadrar
                                 </button>
                             </div>
                         </div>
@@ -253,7 +254,7 @@
                                             <th>Asociado</th>
                                             <th>Estado Actual</th>
                                             <th>Estado en Terceros</th>
-                                            <th class="pe-3">Nuevo Estado</th>
+                                            <th class="pe-3">Cuadratura Propuesta</th>
                                         </tr>
                                     </thead>
                                     <tbody style="font-size: 0.82rem;">
@@ -263,7 +264,10 @@
                                                 <td>{{ $row['nombre'] }}</td>
                                                 <td><span class="badge bg-light text-dark border">{{ $row['estado_actual'] ?? 'Sin estado' }}</span></td>
                                                 <td><code class="small">{{ $row['estado_tercero_raw'] ?? 'NULL' }}</code></td>
-                                                <td class="pe-3"><span class="badge bg-dark text-white">{{ $row['estado_normalizado'] }}</span></td>
+                                                <td class="pe-3">
+                                                    <span class="badge bg-dark text-white">{{ $row['estado_normalizado'] }}</span>
+                                                    <small class="text-muted ms-1">→ <code>estado_pastor</code> simétrico</small>
+                                                </td>
                                             </tr>
                                         @endforeach
                                     </tbody>
@@ -281,24 +285,24 @@
     </div>
 
     {{-- =====================================================================
-         MODAL: CONFIRMACIÓN DE ASOCIADOS A EDITAR POR ESTADO
+         MODAL: CONFIRMACIÓN DE ASOCIADOS A CUADRAR POR ESTADO
          ===================================================================== --}}
     <div class="modal fade" id="modalConfirmarEstados" tabindex="-1" aria-labelledby="modalConfirmarEstadosLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content border-0 shadow-lg rounded-3">
                 <div class="modal-header bg-dark text-white py-3">
                     <h5 class="modal-title fs-6 fw-bold" id="modalConfirmarEstadosLabel">
-                        <i class="fas fa-user-check text-info me-2"></i>Confirmar Actualización de Estados
+                        <i class="fas fa-user-check text-info me-2"></i>Confirmar Cuadratura de Estados
                     </h5>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body py-3 small">
                     <p class="text-muted mb-3">
-                        Se sincronizará el campo <strong>estado</strong> de los expedientes desde <code>MaeTerceros</code> según el alcance seleccionado:
+                        Se cuadrarán <strong>estado</strong> y <strong>estado_pastor</strong> de forma simétrica desde <code>MaeTerceros</code> según el alcance seleccionado:
                     </p>
 
                     <div class="p-3 rounded-3 bg-light border text-center mb-3">
-                        <div class="text-muted text-uppercase fw-bold" style="font-size: 0.68rem;">Expedientes que serán editados</div>
+                        <div class="text-muted text-uppercase fw-bold" style="font-size: 0.68rem;">Expedientes que serán cuadrados</div>
                         <div class="display-6 fw-bold text-dark my-1 font-monospace" id="cantidadAsociadosEditar">
                             {{ $conteoEstados['diferencias'] ?? (isset($diferenciasEstado) ? count($diferenciasEstado) : 0) }}
                         </div>
@@ -309,7 +313,7 @@
 
                     <div class="alert alert-warning py-2 px-3 mb-0 border-0">
                         <i class="fas fa-info-circle me-1"></i>
-                        Esta acción actualizará el estado en <code>mae_asociados</code>.
+                        Esta acción actualizará <code>estado</code> y cuadrará <code>estado_pastor</code> en <code>mae_asociados</code>.
                     </div>
                 </div>
                 <div class="modal-footer bg-light py-2">
@@ -317,7 +321,7 @@
                         Cancelar
                     </button>
                     <button type="button" class="btn btn-sm btn-dark fw-semibold px-4" id="btnConfirmarEnvioEstados">
-                        <i class="fas fa-check me-1 text-success"></i> Sí, Actualizar Estados
+                        <i class="fas fa-check me-1 text-success"></i> Sí, Cuadrar Estados
                     </button>
                 </div>
             </div>
@@ -442,7 +446,7 @@
                     });
                 }
 
-                // Modal de confirmación de estados
+                // Modal de confirmación de cuadratura de estados
                 const form = document.getElementById('formActualizarEstados');
                 const selectAlcance = form ? form.querySelector('select[name="alcance"]') : null;
                 const btnAbrir = document.getElementById('btnAbrirModalEstados');
