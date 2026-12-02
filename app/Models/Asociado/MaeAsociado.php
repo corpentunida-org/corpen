@@ -135,20 +135,49 @@ class MaeAsociado extends Model
     ];
 
     /**
-     * ====================================================================
-     * EVENTOS DEL MODELO (Sincronización con MaeTerceros)
-     * ====================================================================
-     * * El método booted se ejecuta cuando el modelo arranca.
-     * Aquí le decimos a Laravel que escuche el evento 'saved' (que ocurre
-     * tanto al CREAR como al ACTUALIZAR un registro).
+     * Sincroniza de forma casi simétrica `estado` y `estado_pastor` según reglas de negocio.
      */
+    public function aplicarSimetriaEstados(): void
+    {
+        $estadoActual = trim((string) ($this->estado ?? ''));
+        $pastorActual = trim((string) ($this->estado_pastor ?? ''));
+
+        $estadoChanged = $this->isDirty('estado');
+        $pastorChanged = $this->isDirty('estado_pastor');
+
+        if ($pastorChanged && !$estadoChanged) {
+            if (strcasecmp($pastorActual, 'Activo') === 0) {
+                $this->estado = 'Activo';
+                return;
+            }
+            if (strcasecmp($pastorActual, 'Suspendido') === 0) {
+                $this->estado = 'Inactivo';
+                return;
+            }
+        }
+
+        if (strcasecmp($estadoActual, 'Inactivo') === 0) {
+            if ($pastorActual === '' || strcasecmp($pastorActual, 'Activo') === 0) {
+                $this->estado_pastor = 'Inactivo';
+            }
+        } elseif (strcasecmp($estadoActual, 'Activo') === 0) {
+            if ($pastorActual === '' || strcasecmp($pastorActual, 'Inactivo') === 0) {
+                $this->estado_pastor = 'Activo';
+            }
+        }
+    }
+
     /**
      * ====================================================================
-     * EVENTOS DEL MODELO (Sincronización con MaeTerceros)
+     * EVENTOS DEL MODELO (Simetría de estados y Sincronización con MaeTerceros)
      * ====================================================================
      */
     protected static function booted()
     {
+        static::saving(function ($asociado) {
+            $asociado->aplicarSimetriaEstados();
+        });
+
         static::saved(function ($asociado) {
             // VERIFICACIÓN: Si se activó la bandera para omitir la sincronización, detenemos la ejecución.
             if (isset($asociado->skipTerceroSync) && $asociado->skipTerceroSync === true) {
@@ -208,6 +237,7 @@ class MaeAsociado extends Model
             $tercero->saveQuietly();
         });
     }
+
     /**
      * ====================================================================
      * RELACIONES DEL MODELO
@@ -216,7 +246,8 @@ class MaeAsociado extends Model
 
     /**
      * Relación 1 a 1 bidireccional: Un Asociado pertenece a un único Tercero.
-     * * @return \Illuminate\Database\Eloquent\Relations\BelongsTo
+     *
+     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo
      */
     public function tercero()
     {
@@ -244,7 +275,8 @@ class MaeAsociado extends Model
 
     /**
      * Relación: Un asociado pertenece a una ciudad.
-     * * @return BelongsTo
+     *
+     * @return BelongsTo
      */
     public function ciudad()
     {
@@ -254,6 +286,7 @@ class MaeAsociado extends Model
 
     /**
      * Relación: Un asociado pertenece a un distrito.
+     *
      * @return BelongsTo
      */
     public function distrito()
@@ -261,6 +294,7 @@ class MaeAsociado extends Model
         // belongsTo(Modelo_Relacionado, 'llave_foranea_local', 'llave_primaria_del_otro_modelo')
         return $this->belongsTo(MaeDistritos::class, 'distrito_actual', 'COD_DIST');
     }
+
     /**
      * Relación: Un asociado puede tener múltiples registros en la API de Cartera SIA.
      */

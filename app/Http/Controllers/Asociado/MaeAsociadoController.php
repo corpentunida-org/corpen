@@ -111,9 +111,10 @@ class MaeAsociadoController extends Controller
             $validated['escaneado']        = $request->boolean('escaneado');
             $validated['cargado_ecm']      = $request->boolean('cargado_ecm');
             $validated['validado_archivo'] = $request->boolean('validado_archivo');
-            $validated['estado'] = $request->input('estado', 'Activo');
+            $validated['estado']           = $request->input('estado', 'Activo');
 
             $asociado = new MaeAsociado($validated);
+            $asociado->aplicarSimetriaEstados();
 
             DB::transaction(function () use ($asociado) {
                 if (!$asociado->save()) {
@@ -178,6 +179,7 @@ class MaeAsociadoController extends Controller
         try {
             DB::transaction(function () use ($maeAsociado, $validated) {
                 $maeAsociado->fill($validated);
+                $maeAsociado->aplicarSimetriaEstados();
 
                 if (!$maeAsociado->save()) {
                     throw new \RuntimeException('No se pudo guardar el expediente del asociado.');
@@ -264,14 +266,10 @@ class MaeAsociadoController extends Controller
 
     public function dashboard(Request $request)
     {
-        // Expresiones SQL tolerantes tanto a booleanos (1/0) como a texto ('Sí'/'No')
         $isEscaneado  = "LOWER(TRIM(CAST(COALESCE(escaneado, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
         $isCargadoEcm = "LOWER(TRIM(CAST(COALESCE(cargado_ecm, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
         $isValidado   = "LOWER(TRIM(CAST(COALESCE(validado_archivo, '0') AS CHAR))) IN ('1', 'true', 'si', 'sí', 's', 'v', 'verdadero')";
 
-        // =========================================================================
-        // 1. MODO AJAX: FILTRADO INTERACTIVO DE KPIs, GRÁFICAS Y BÚSQUEDA
-        // =========================================================================
         if ($request->boolean('ajax_filter') || $request->wantsJson()) {
             $kpi    = trim((string) $request->input('kpi', ''));
             $valor  = trim((string) $request->input('valor', ''));
@@ -502,35 +500,27 @@ class MaeAsociadoController extends Controller
             ]);
         }
 
-        // =========================================================================
-        // 2. MODO VISTA: CONSOLIDACIÓN DE KPIs PARA EL TABLERO
-        // =========================================================================
         $metricas = MaeAsociado::selectRaw("
             COUNT(*) as total,
 
-            -- Estado General & Ministerial
             SUM(CASE WHEN LOWER(TRIM(COALESCE(estado, ''))) IN ('activo', 'vigente', 'a', '1') THEN 1 ELSE 0 END) as activos_count,
             SUM(CASE WHEN LOWER(TRIM(COALESCE(estado, ''))) IN ('inactivo', 'retirado', 'suspendido', 'i', '0') THEN 1 ELSE 0 END) as inactivos_count,
             SUM(CASE WHEN LOWER(TRIM(COALESCE(estado_pastor, ''))) IN ('activo', 'vigente') THEN 1 ELSE 0 END) as pastor_activo_count,
             SUM(CASE WHEN licencia IS NOT NULL AND TRIM(licencia) != '' THEN 1 ELSE 0 END) as con_licencia_count,
 
-            -- Demografía y Familia
             SUM(CASE WHEN cedula_esposa IS NOT NULL AND TRIM(cedula_esposa) != '' THEN 1 ELSE 0 END) as con_conyuge_count,
             SUM(CASE WHEN LOWER(TRIM(COALESCE(estado_civil, ''))) LIKE 'casad%' THEN 1 ELSE 0 END) as casados_count,
             ROUND(AVG(CASE WHEN fecha_nacimiento IS NOT NULL THEN TIMESTAMPDIFF(YEAR, fecha_nacimiento, CURDATE()) END), 1) as edad_promedio,
             ROUND(AVG(CASE WHEN fecha_afiliacion IS NOT NULL THEN TIMESTAMPDIFF(YEAR, fecha_afiliacion, CURDATE()) END), 1) as antiguedad_promedio,
 
-            -- Contactabilidad
             SUM(CASE WHEN correo_pastor IS NOT NULL AND TRIM(correo_pastor) != '' THEN 1 ELSE 0 END) as con_correo_count,
             SUM(CASE WHEN whatsapp IS NOT NULL AND TRIM(whatsapp) != '' THEN 1 ELSE 0 END) as con_whatsapp_count,
             SUM(CASE WHEN celular_pastor IS NOT NULL AND TRIM(celular_pastor) != '' THEN 1 ELSE 0 END) as con_celular_count,
 
-            -- Cobertura Territorial
             COUNT(DISTINCT NULLIF(TRIM(distrito_actual), '')) as distritos_count,
             COUNT(DISTINCT NULLIF(TRIM(ciudad_distrito), '')) as ciudades_count,
             COUNT(DISTINCT NULLIF(NULLIF(TRIM(iglesia_actual), ''), '-')) as iglesias_count,
 
-            -- Pipeline ECM & Archivo Digital
             SUM(CASE WHEN {$isEscaneado} THEN 1 ELSE 0 END) as escaneados_count,
             SUM(CASE WHEN NOT ({$isEscaneado}) THEN 1 ELSE 0 END) as pendientes_escaneo,
             SUM(CASE WHEN {$isCargadoEcm} THEN 1 ELSE 0 END) as cargados_ecm_count,
@@ -539,7 +529,6 @@ class MaeAsociadoController extends Controller
             SUM(CASE WHEN ({$isCargadoEcm}) AND NOT ({$isValidado}) THEN 1 ELSE 0 END) as pendientes_validar_archivo,
             SUM(CASE WHEN ubicacion_ecm_link IS NOT NULL AND TRIM(ubicacion_ecm_link) != '' THEN 1 ELSE 0 END) as con_link_ecm_count,
 
-            -- Archivo Físico y Topografía
             SUM(CASE WHEN radicado IS NOT NULL AND TRIM(radicado) != '' THEN 1 ELSE 0 END) as radicados_count,
             SUM(CASE WHEN radicado IS NULL OR TRIM(radicado) = '' THEN 1 ELSE 0 END) as pendientes_radicado,
             SUM(CASE WHEN ubicacion_carpeta IS NOT NULL AND TRIM(ubicacion_carpeta) != '' THEN 1 ELSE 0 END) as con_carpeta_count,
@@ -548,7 +537,6 @@ class MaeAsociadoController extends Controller
             SUM(CASE WHEN LOWER(TRIM(COALESCE(estado_conservacion, ''))) LIKE 'buen%' THEN 1 ELSE 0 END) as conservacion_buena_count,
             SUM(CASE WHEN observaciones_archivo IS NOT NULL AND TRIM(observaciones_archivo) != '' AND LOWER(TRIM(observaciones_archivo)) != 'bueno' THEN 1 ELSE 0 END) as con_novedad_archivo_count,
 
-            -- Soportes Documentales (7 Anexos)
             SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_formulario_afiliacion, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_formulario_ok,
             SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_autorizacion_datos, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_autorizacion_ok,
             SUM(CASE WHEN LOWER(TRIM(COALESCE(doc_cedula_pastor, ''))) = 'entregado' THEN 1 ELSE 0 END) as doc_cedula_pastor_ok,
@@ -731,10 +719,6 @@ class MaeAsociadoController extends Controller
         return response()->json(['status' => 'error', 'message' => 'Tercero no encontrado.'], 404);
     }
 
-    // =========================================================================
-    //   NUEVAS INTERFACES DE EXCEL (PROCESAMIENTO MASIVO E INTEGRACIÓN ECM)
-    // =========================================================================
-
     public function excelIndex()
     {
         $conteoEstados = $this->calcularConteoEstadosTerceros();
@@ -750,9 +734,6 @@ class MaeAsociadoController extends Controller
         return Excel::download(new AsociadosExport, 'maestro_asociados_' . now()->format('Y_m_d_His') . '.xlsx');
     }
 
-    /**
-     * Acción (Paso 1): Sube el archivo Excel, valida optimizado y guarda en Caché.
-     */
     public function subirExcel(Request $request)
     {
         $request->validate([
@@ -768,7 +749,6 @@ class MaeAsociadoController extends Controller
                 return back()->with('error', 'El archivo Excel seleccionado se encuentra vacío.');
             }
 
-            // OPTIMIZACIÓN 1: Extraer todas las cédulas y buscar cuáles existen en UNA SOLA consulta
             $cedulasEnExcel = array_column($filasRaw, 'cedula');
             $cedulasExistentes = MaeAsociado::whereIn('cedula', $cedulasEnExcel)->pluck('cedula')->toArray();
             $cedulasMap = array_flip($cedulasExistentes);
@@ -778,13 +758,11 @@ class MaeAsociadoController extends Controller
             $contadorNuevos = 0;
             $contadorActualizaciones = 0;
 
-            // Array para rastrear si hay cédulas repetidas dentro del mismo Excel
             $cedulasVistas = [];
 
             foreach ($filasRaw as $index => $fila) {
                 $numeroLinea = $index + 2;
 
-                // 1. Limpieza extrema de la Cédula Principal (Extrae ÚNICAMENTE números)
                 $cedulaOriginal = $fila['cedula'] ?? '';
                 $cedulaLimpia = preg_replace('/[^0-9]/', '', (string)$cedulaOriginal);
 
@@ -793,21 +771,18 @@ class MaeAsociadoController extends Controller
                     continue;
                 }
 
-                // Detector de duplicados en el Excel
                 if (in_array($cedulaLimpia, $cedulasVistas)) {
                     $errores[] = "Línea {$numeroLinea}: La cédula {$cedulaLimpia} está DUPLICADA en otra fila de tu archivo.";
                     continue;
                 }
                 $cedulasVistas[] = $cedulaLimpia;
 
-                // 2. Limpieza de errores de Excel (#VALUE!, #N/A, #REF!)
                 foreach ($fila as $key => $value) {
                     if (is_string($value) && str_starts_with(trim($value), '#')) {
                         $fila[$key] = null;
                     }
                 }
 
-                // 3. Limpieza extrema de la Cédula de la Esposa
                 if (!empty($fila['cedula_esposa'])) {
                     $esposaLimpia = preg_replace('/[^0-9]/', '', (string)$fila['cedula_esposa']);
                     $fila['cedula_esposa'] = empty($esposaLimpia) ? null : $esposaLimpia;
@@ -815,13 +790,11 @@ class MaeAsociadoController extends Controller
 
                 $fila['cedula'] = $cedulaLimpia;
 
-                // 4. Validación manual ligera
                 if (empty($fila['nombre1']) || empty($fila['apellido1'])) {
                     $errores[] = "Línea {$numeroLinea}: Faltan campos obligatorios (nombre1 o apellido1).";
                     continue;
                 }
 
-                // 5. Determinar el tipo de operación
                 $existe = isset($cedulasMap[$fila['cedula']]);
                 $fila['accion'] = $existe ? 'UPDATE' : 'CREATE';
                 $fila['linea']  = $numeroLinea;
@@ -863,9 +836,6 @@ class MaeAsociadoController extends Controller
         }
     }
 
-    /**
-     * Acción (Paso 2): Confirma, realiza transacciones por bloques (chunks).
-     */
     public function confirmarSincronizacion(Request $request)
     {
         set_time_limit(0);
@@ -874,7 +844,6 @@ class MaeAsociadoController extends Controller
         $cacheKey = session('import_asociados_key');
         $datos = Cache::get($cacheKey);
 
-        // APLICAR CORRECCIONES MANUALES DE LA VISTA
         $correcciones = $request->input('correcciones', []);
 
         if (!empty($correcciones)) {
@@ -953,6 +922,8 @@ class MaeAsociadoController extends Controller
                         'validado_archivo'          => $this->parseBoolean($item['validado_archivo'] ?? false),
                     ]);
 
+                    $asociado->aplicarSimetriaEstados();
+
                     if (!$asociado->save()) {
                         throw new \RuntimeException('No se pudo guardar ni sincronizar el asociado ' . $item['cedula'] . '.');
                     }
@@ -975,9 +946,6 @@ class MaeAsociadoController extends Controller
         }
     }
 
-    /**
-     * Helpers internos para formateo de fechas y booleanos desde arrays en memoria
-     */
     private function transformDate($value, $format = 'Y-m-d')
     {
         if (!$value) return null;
@@ -1003,9 +971,6 @@ class MaeAsociadoController extends Controller
         return false;
     }
 
-    /**
-     * Método privado para centralizar las reglas de validación de los 48 campos.
-     */
     private function getValidationRules($id = null)
     {
         return [
@@ -1058,7 +1023,7 @@ class MaeAsociadoController extends Controller
     public function validarEstadosTerceros()
     {
         $asociados = MaeAsociado::with(['tercero:cod_ter,estado'])
-            ->select('id', 'cedula', 'nombre1', 'nombre2', 'apellido1', 'apellido2', 'estado')
+            ->select('id', 'cedula', 'nombre1', 'nombre2', 'apellido1', 'apellido2', 'estado', 'estado_pastor')
             ->get();
 
         $diferenciasEstado = [];
@@ -1116,7 +1081,7 @@ class MaeAsociadoController extends Controller
 
         try {
             MaeAsociado::with(['tercero:cod_ter,estado'])
-                ->select('id', 'cedula', 'estado')
+                ->select('id', 'cedula', 'estado', 'estado_pastor')
                 ->chunkById(200, function ($lote) use ($request, &$actualizados) {
                     DB::reconnect();
                     DB::beginTransaction();
@@ -1138,6 +1103,7 @@ class MaeAsociadoController extends Controller
                         }
 
                         $asociado->estado = $normalizado;
+                        $asociado->aplicarSimetriaEstados();
                         $asociado->saveQuietly();
                         $actualizados++;
                     }
@@ -1158,7 +1124,7 @@ class MaeAsociadoController extends Controller
     private function calcularConteoEstadosTerceros(): array
     {
         $asociados = MaeAsociado::with(['tercero:cod_ter,estado'])
-            ->select('id', 'cedula', 'estado')
+            ->select('id', 'cedula', 'estado', 'estado_pastor')
             ->get();
 
         $diferencias = 0;
