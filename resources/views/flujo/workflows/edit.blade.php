@@ -96,6 +96,7 @@
             font-size: 1rem;
             color: var(--text-main);
             transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+            box-sizing: border-box;
         }
 
         .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
@@ -104,6 +105,90 @@
             background-color: #fff;
             box-shadow: 0 0 0 4px var(--ring-color);
             transform: translateY(-1px);
+        }
+
+        /* Buscador para Selectores de Usuario (Autor y Responsable) */
+        .user-select-wrapper {
+            position: relative;
+        }
+
+        .user-select-input-box {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .user-select-input-box input[type="text"] {
+            padding-right: 2.5rem;
+            cursor: pointer;
+        }
+
+        .user-select-clear {
+            position: absolute;
+            right: 0.9rem;
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: color 0.2s;
+            background: none;
+            border: none;
+            padding: 4px;
+        }
+
+        .user-select-clear:hover {
+            color: var(--danger);
+        }
+
+        .user-select-dropdown {
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 0;
+            right: 0;
+            background: #ffffff;
+            border: 2px solid var(--primary);
+            border-radius: 14px;
+            max-height: 220px;
+            overflow-y: auto;
+            z-index: 200;
+            display: none;
+            box-shadow: 0 15px 30px -5px rgba(0, 0, 0, 0.12);
+        }
+
+        .user-select-dropdown.active {
+            display: block;
+            animation: fadeIn 0.2s ease;
+        }
+
+        .user-select-option {
+            padding: 0.7rem 1rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            border-bottom: 1px solid #f1f5f9;
+            transition: background 0.15s;
+        }
+
+        .user-select-option:last-child {
+            border-bottom: none;
+        }
+
+        .user-select-option:hover {
+            background: #eef2ff;
+        }
+
+        .user-select-avatar {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary), #6366f1);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.75rem;
+            flex-shrink: 0;
         }
 
         /* Tabs de Configuración */
@@ -324,7 +409,7 @@
             transition: 0.3s;
         }
         .btn-ghost-modern:hover {
-            background: var(--primary-light);
+            background: #eef2ff;
             color: var(--primary) !important;
         }
 
@@ -386,6 +471,7 @@
             background: white;
             font-size: 0.9rem;
             transition: all 0.2s;
+            box-sizing: border-box;
         }
 
         .search-container input:focus {
@@ -689,23 +775,49 @@
                 </div>
 
                 <div class="form-column">
+                    @php
+                        $selectedCreatorId = old('creado_por', $workflow->creado_por);
+                        $selectedCreator = $users->firstWhere('id', $selectedCreatorId);
+
+                        $selectedAssignedId = old('asignado_a', $workflow->asignado_a);
+                        $selectedAssigned = $users->firstWhere('id', $selectedAssignedId);
+                    @endphp
+
                     <div class="form-group">
-                        <label for="creado_por"><i class="fas fa-user-pen"></i> Autor Original</label>
-                        <select name="creado_por" required>
-                            @foreach($users as $user)
-                                <option value="{{ $user->id }}" {{ old('creado_por', $workflow->creado_por) == $user->id ? 'selected' : '' }}>{{ $user->name }}</option>
-                            @endforeach
-                        </select>
+                        <label for="search_creado_por"><i class="fas fa-user-pen"></i> Autor Original <span style="color:var(--danger)">*</span></label>
+                        <div class="user-select-wrapper" id="wrapper_creado_por">
+                            <input type="hidden" name="creado_por" id="input_creado_por" value="{{ $selectedCreatorId }}" required>
+                            <div class="user-select-input-box">
+                                <input type="text"
+                                       id="search_creado_por"
+                                       placeholder="Buscar autor por nombre o correo..."
+                                       value="{{ $selectedCreator ? $selectedCreator->name . ' (' . $selectedCreator->email . ')' : '' }}"
+                                       autocomplete="off"
+                                       required>
+                                <button type="button" class="user-select-clear" id="clear_creado_por" title="Limpiar" style="display: {{ $selectedCreator ? 'block' : 'none' }};">
+                                    <i class="fas fa-times-circle"></i>
+                                </button>
+                            </div>
+                            <div class="user-select-dropdown" id="dropdown_creado_por"></div>
+                        </div>
                     </div>
 
                     <div class="form-group">
-                        <label for="asignado_a"><i class="fas fa-user-shield"></i> Responsable Asignado</label>
-                        <select name="asignado_a">
-                            <option value="">-- Sin asignar --</option>
-                            @foreach($users as $user)
-                                <option value="{{ $user->id }}" {{ old('asignado_a', $workflow->asignado_a) == $user->id ? 'selected' : '' }}>{{ $user->name }}</option>
-                            @endforeach
-                        </select>
+                        <label for="search_asignado_a"><i class="fas fa-user-shield"></i> Responsable Asignado</label>
+                        <div class="user-select-wrapper" id="wrapper_asignado_a">
+                            <input type="hidden" name="asignado_a" id="input_asignado_a" value="{{ $selectedAssignedId }}">
+                            <div class="user-select-input-box">
+                                <input type="text"
+                                       id="search_asignado_a"
+                                       placeholder="-- Sin asignar (escribe para buscar) --"
+                                       value="{{ $selectedAssigned ? $selectedAssigned->name . ' (' . $selectedAssigned->email . ')' : '' }}"
+                                       autocomplete="off">
+                                <button type="button" class="user-select-clear" id="clear_asignado_a" title="Quitar asignación" style="display: {{ $selectedAssigned ? 'block' : 'none' }};">
+                                    <i class="fas fa-times-circle"></i>
+                                </button>
+                            </div>
+                            <div class="user-select-dropdown" id="dropdown_asignado_a"></div>
+                        </div>
                     </div>
 
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem;">
@@ -759,7 +871,6 @@
 
                     <!-- SECCIÓN DE EQUIPO MEJORADA -->
                     <div class="team-section">
-
                         <div class="team-header">
                             <h4><i class="fas fa-users"></i> Equipo del Proyecto</h4>
                             <span style="font-size: 0.85rem; color: #166534; font-weight: 600;" id="team-count">
@@ -815,7 +926,6 @@
                                 <i class="fas fa-save"></i> Actualizar Equipo
                             </button>
                         </div>
-
                     </div>
 
                     <div style="background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border: 1px solid #bfdbfe; border-radius: 20px; padding: 1.5rem; margin-top: 2.5rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
@@ -856,7 +966,6 @@
             const tabs = document.querySelectorAll('.config-tab');
             const contents = document.querySelectorAll('.config-content');
             const area = document.getElementById('configuracion');
-            const jsonContainer = document.getElementById('json-container');
 
             // Switch de Pestañas
             function switchTab(target) {
@@ -867,7 +976,7 @@
             }
             tabs.forEach(tab => tab.addEventListener('click', () => switchTab(tab.dataset.tab)));
 
-            // Notificaciones Toast (Global para usarlo en todos lados)
+            // Notificaciones Toast (Global)
             window.showToast = function(msg, type) {
                 const toast = document.getElementById('toast');
                 const icon = document.getElementById('toast-icon');
@@ -879,72 +988,198 @@
 
                 toast.classList.add('show');
                 setTimeout(() => toast.classList.remove('show'), 3500);
+            };
+
+            // Funciones del Editor JSON y Plantillas
+            window.applyTemplate = function(type) {
+                const templates = {
+                    notif: { notificaciones: { email: true, push: true, canales: ["slack", "correo"] } },
+                    high_prio: { sla_horas: 4, escalamiento_automatico: true, prioridad_alerta: "critica" },
+                    approval: { requiere_aprobacion: true, niveles_firma: 2, bloqueo_cierre: true }
+                };
+
+                if (type === 'clear') {
+                    area.value = '';
+                    showToast('Configuración restablecida', 'secondary');
+                } else if (templates[type]) {
+                    area.value = JSON.stringify(templates[type], null, 4);
+                    switchTab('json');
+                    showToast('Plantilla aplicada correctamente', 'success');
+                }
+            };
+
+            window.formatJson = function() {
+                if (!area.value.trim()) return;
+                try {
+                    const obj = JSON.parse(area.value);
+                    area.value = JSON.stringify(obj, null, 4);
+                    showToast('JSON formateado correctamente', 'success');
+                } catch (e) {
+                    showToast('Error de sintaxis en el JSON', 'danger');
+                }
+            };
+
+            window.validateJson = function() {
+                if (!area.value.trim()) {
+                    showToast('El campo JSON está vacío (válido)', 'success');
+                    return;
+                }
+                try {
+                    JSON.parse(area.value);
+                    showToast('Sintaxis JSON válida', 'success');
+                } catch (e) {
+                    showToast('JSON inválido: ' + e.message, 'danger');
+                }
+            };
+
+            // ==========================================
+            // DATOS DE USUARIOS
+            // ==========================================
+            const allUsers = @json($users);
+
+            // ==========================================
+            // BUSCADOR PARA AUTOR Y RESPONSABLE ASIGNADO
+            // ==========================================
+            function initUserSingleSelect(fieldName, isRequired = false) {
+                const wrapper   = document.getElementById(`wrapper_${fieldName}`);
+                const hiddenInp = document.getElementById(`input_${fieldName}`);
+                const searchInp = document.getElementById(`search_${fieldName}`);
+                const dropdown  = document.getElementById(`dropdown_${fieldName}`);
+                const clearBtn  = document.getElementById(`clear_${fieldName}`);
+
+                if (!wrapper) return;
+
+                let lastValidLabel = searchInp.value;
+
+                function renderOptions(filter = '') {
+                    const q = filter.toLowerCase().trim();
+                    const filtered = allUsers.filter(u =>
+                        (u.name && u.name.toLowerCase().includes(q)) ||
+                        (u.email && u.email.toLowerCase().includes(q))
+                    ).slice(0, 15);
+
+                    let html = '';
+
+                    if (!isRequired) {
+                        html += `
+                            <div class="user-select-option" data-id="" data-label="">
+                                <div class="user-select-avatar" style="background: #94a3b8;">--</div>
+                                <div>
+                                    <div style="font-weight: 600; font-size: 0.9rem; color: #475569;">-- Sin asignar --</div>
+                                    <div style="font-size: 0.75rem; color: #94a3b8;">Dejar proyecto sin responsable</div>
+                                </div>
+                            </div>
+                        `;
+                    }
+
+                    if (filtered.length > 0) {
+                        html += filtered.map(u => {
+                            const initials = u.name ? u.name.substring(0, 2).toUpperCase() : 'US';
+                            const label = `${u.name} (${u.email})`;
+                            return `
+                                <div class="user-select-option" data-id="${u.id}" data-label="${label}">
+                                    <div class="user-select-avatar">${initials}</div>
+                                    <div>
+                                        <div style="font-weight: 600; font-size: 0.9rem; color: #1e293b;">${u.name}</div>
+                                        <div style="font-size: 0.75rem; color: #64748b;">${u.email}</div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('');
+                    } else {
+                        html += `<div style="padding: 0.8rem 1rem; color: #64748b; font-size: 0.85rem;">No se encontraron usuarios</div>`;
+                    }
+
+                    dropdown.innerHTML = html;
+                    dropdown.classList.add('active');
+
+                    dropdown.querySelectorAll('.user-select-option').forEach(opt => {
+                        opt.addEventListener('click', function() {
+                            hiddenInp.value = this.dataset.id;
+                            searchInp.value = this.dataset.label;
+                            lastValidLabel = this.dataset.label;
+                            clearBtn.style.display = this.dataset.id ? 'block' : 'none';
+                            dropdown.classList.remove('active');
+                        });
+                    });
+                }
+
+                searchInp.addEventListener('focus', () => renderOptions(''));
+                searchInp.addEventListener('input', (e) => renderOptions(e.target.value));
+
+                clearBtn.addEventListener('click', () => {
+                    hiddenInp.value = '';
+                    searchInp.value = '';
+                    lastValidLabel = '';
+                    clearBtn.style.display = 'none';
+                    searchInp.focus();
+                });
+
+                document.addEventListener('click', (e) => {
+                    if (!wrapper.contains(e.target)) {
+                        dropdown.classList.remove('active');
+                        if (searchInp.value !== lastValidLabel) {
+                            searchInp.value = lastValidLabel;
+                        }
+                    }
+                });
             }
 
-            // ==========================================
-            // LÓGICA DEL EQUIPO (AQUÍ ESTÁ LA MAGIA)
-            // ==========================================
+            initUserSingleSelect('creado_por', true);
+            initUserSingleSelect('asignado_a', false);
 
-            const allUsers = @json($users);
+            // ==========================================
+            // LÓGICA DEL EQUIPO DEL PROYECTO
+            // ==========================================
             let selectedIds = @json($workflow->participantes->pluck('id')).map(Number);
 
-            // Referencias al HTML
             const dom = {
                 emptyState: document.querySelector('.team-empty'),
                 listState: document.querySelector('.team-list'),
                 addSection: document.querySelector('.add-member-section'),
                 countLabel: document.getElementById('team-count'),
-                // Buscadores
                 searchEmpty: document.getElementById('user-search'),
                 searchList: document.getElementById('user-search-2'),
                 resultsEmpty: document.getElementById('search-results'),
                 resultsList: document.getElementById('search-results-2')
             };
 
-            // 1. Agregar Usuario
             window.addUserToTeam = function(userId) {
                 userId = Number(userId);
                 if (!selectedIds.includes(userId)) {
                     selectedIds.push(userId);
                     refreshTeamUI();
-                    showToast('✅ Miembro agregado', 'success');
+                    showToast('Miembro agregado', 'success');
                 } else {
-                    showToast('⚠️ Ya está en el equipo', 'warning');
+                    showToast('Ya está en el equipo', 'warning');
                 }
                 clearSearch();
             };
 
-            // 2. Eliminar Usuario
             window.removeMember = function(userId) {
                 userId = Number(userId);
                 selectedIds = selectedIds.filter(id => id !== userId);
                 refreshTeamUI();
-                showToast('🗑️ Miembro eliminado', 'secondary');
+                showToast('Miembro eliminado', 'secondary');
             };
 
-            // 3. ACTUALIZAR VISTA (LA CLAVE DEL BOTÓN)
             function refreshTeamUI() {
-                // Actualizar texto contador
-                if(dom.countLabel) dom.countLabel.textContent = `${selectedIds.length} miembro(s)`;
+                if (dom.countLabel) dom.countLabel.textContent = `${selectedIds.length} miembro(s)`;
 
                 if (selectedIds.length === 0) {
-                    // Si está vacío: Mostramos icono grande, ocultamos lista
-                    if(dom.emptyState) dom.emptyState.style.display = 'block';
-                    if(dom.listState) dom.listState.style.display = 'none';
-                    if(dom.addSection) dom.addSection.style.display = 'none';
-                    // NOTA: EL BOTÓN DE GUARDAR YA NO SE OCULTA AQUÍ
+                    if (dom.emptyState) dom.emptyState.style.display = 'block';
+                    if (dom.listState) dom.listState.style.display = 'none';
+                    if (dom.addSection) dom.addSection.style.display = 'none';
                 } else {
-                    // Si hay gente: Ocultamos icono grande, mostramos lista
-                    if(dom.emptyState) dom.emptyState.style.display = 'none';
-                    if(dom.listState) {
+                    if (dom.emptyState) dom.emptyState.style.display = 'none';
+                    if (dom.listState) {
                         dom.listState.style.display = 'block';
                         renderListHTML();
                     }
-                    if(dom.addSection) dom.addSection.style.display = 'block';
+                    if (dom.addSection) dom.addSection.style.display = 'block';
                 }
             }
 
-            // Generar HTML de la lista
             function renderListHTML() {
                 const html = selectedIds.map(id => {
                     const user = allUsers.find(u => u.id === id);
@@ -964,19 +1199,17 @@
                 dom.listState.innerHTML = html;
             }
 
-            // Limpiar inputs
             function clearSearch() {
-                if(dom.searchEmpty) dom.searchEmpty.value = '';
-                if(dom.searchList) dom.searchList.value = '';
-                if(dom.resultsEmpty) dom.resultsEmpty.classList.remove('active');
-                if(dom.resultsList) dom.resultsList.classList.remove('active');
+                if (dom.searchEmpty) dom.searchEmpty.value = '';
+                if (dom.searchList) dom.searchList.value = '';
+                if (dom.resultsEmpty) dom.resultsEmpty.classList.remove('active');
+                if (dom.resultsList) dom.resultsList.classList.remove('active');
             }
 
-            // Configuración de Buscadores
             function setupSearch(inputId, resultsId) {
                 const input = document.getElementById(inputId);
                 const resultsBox = document.getElementById(resultsId);
-                if(!input) return;
+                if (!input) return;
 
                 input.addEventListener('input', function(e) {
                     const query = e.target.value.toLowerCase();
@@ -984,7 +1217,6 @@
                         resultsBox.classList.remove('active');
                         return;
                     }
-                    // Filtro: Coincide texto Y NO está seleccionado
                     const matches = allUsers.filter(u => {
                         const alreadyInTeam = selectedIds.includes(u.id);
                         const matchesText = (u.name && u.name.toLowerCase().includes(query)) ||
@@ -994,7 +1226,7 @@
 
                     if (matches.length > 0) {
                         resultsBox.innerHTML = matches.map(u => {
-                            const initials = u.name.substring(0,2).toUpperCase();
+                            const initials = u.name.substring(0, 2).toUpperCase();
                             return `
                                 <div class="search-result-item" onclick="addUserToTeam(${u.id})">
                                     <div class="search-result-avatar">${initials}</div>
@@ -1019,17 +1251,16 @@
 
             setupSearch('user-search', 'search-results');
             setupSearch('user-search-2', 'search-results-2');
-            refreshTeamUI(); // Iniciar vista
+            refreshTeamUI();
 
-            // Botón Toggle pequeño
             const toggleBtn = document.getElementById('toggle-add-member');
-            if(toggleBtn) {
+            if (toggleBtn) {
                 toggleBtn.addEventListener('click', function() {
                     const box = document.getElementById('add-member-search');
                     const isHidden = box.style.display === 'none';
                     box.style.display = isHidden ? 'block' : 'none';
                     this.innerHTML = isHidden ? '<i class="fas fa-minus"></i> Cancelar' : '<i class="fas fa-plus"></i> Agregar';
-                    if(isHidden) document.getElementById('user-search-2').focus();
+                    if (isHidden) document.getElementById('user-search-2').focus();
                 });
             }
 
@@ -1057,6 +1288,39 @@
                     });
                 });
             }
+
+            // ==========================================
+            // VALIDACIÓN DE FECHAS Y ENVÍO DEL FORMULARIO
+            // ==========================================
+            const fechaInicio = document.getElementById('fecha_inicio');
+            const fechaFin = document.getElementById('fecha_fin');
+            const form = document.getElementById('workflow-form');
+
+            function checkDates() {
+                if (fechaInicio.value && fechaFin.value && fechaFin.value < fechaInicio.value) {
+                    fechaFin.classList.add('date-error');
+                    showToast('La fecha de compromiso no puede ser anterior al lanzamiento', 'danger');
+                    return false;
+                }
+                fechaFin.classList.remove('date-error');
+                return true;
+            }
+
+            fechaInicio.addEventListener('change', checkDates);
+            fechaFin.addEventListener('change', checkDates);
+
+            form.addEventListener('submit', function(e) {
+                const creatorVal = document.getElementById('input_creado_por').value;
+                if (!creatorVal) {
+                    e.preventDefault();
+                    showToast('Debes seleccionar un Autor Original válido de la lista', 'danger');
+                    document.getElementById('search_creado_por').focus();
+                    return;
+                }
+                if (!checkDates()) {
+                    e.preventDefault();
+                }
+            });
         });
     </script>
 </x-base-layout>

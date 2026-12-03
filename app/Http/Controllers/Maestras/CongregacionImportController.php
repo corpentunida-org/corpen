@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Maestras;
 
 use App\Http\Controllers\Controller;
+use App\Imports\ExcelExport;
 use App\Models\Maestras\CongregacionImportacion;
 use App\Services\Maestras\CongregacionImportService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Maatwebsite\Excel\Facades\Excel;
 
 class CongregacionImportController extends Controller
 {
@@ -37,9 +39,10 @@ class CongregacionImportController extends Controller
 
         $nombreOriginal = $request->file('archivo')->getClientOriginalName();
         $token = Str::uuid()->toString();
-        $ruta = $request->file('archivo')->storeAs('importaciones-congregaciones', $token . '.xlsx');
+        $ruta = $request->file('archivo')->storeAs('importaciones-congregaciones', $token . '.xlsx', 'local');
+        $disco = Storage::disk('local');
 
-        $filas = $this->servicio->leerExcel(Storage::path($ruta));
+        $filas = $this->servicio->leerExcel($disco->path($ruta));
         $analisis = $this->servicio->analizar($filas);
 
         return view('maestras.congregaciones.importar.preview', [
@@ -60,13 +63,14 @@ class CongregacionImportController extends Controller
         $request->validate(['token' => ['required', 'string'], 'archivo_nombre' => ['required', 'string']]);
 
         $ruta = 'importaciones-congregaciones/' . $request->input('token') . '.xlsx';
+        $disco = Storage::disk('local');
 
-        if (!Storage::exists($ruta)) {
+        if (! $disco->exists($ruta)) {
             return redirect()->route('maestras.congregacion.importar.index')
                 ->with('error', 'El archivo ya expiró o fue procesado. Vuelve a subirlo.');
         }
 
-        $filas = $this->servicio->leerExcel(Storage::path($ruta));
+        $filas = $this->servicio->leerExcel($disco->path($ruta));
         $resultado = $this->servicio->aplicar($filas);
 
         CongregacionImportacion::create([
@@ -75,11 +79,19 @@ class CongregacionImportController extends Controller
             'resumen' => $resultado,
         ]);
 
-        Storage::delete($ruta);
+        $disco->delete($ruta);
 
         return redirect()->route('maestras.congregacion.importar.index')->with(
             'success',
             "Importación aplicada: {$resultado['insertados']} congregaciones nuevas, {$resultado['actualizados']} actualizadas, {$resultado['pastores_enlazados']} pastores enlazados en Maestra de Terceros. {$resultado['excepciones']} filas quedaron fuera por excepciones."
+        );
+    }
+
+    public function plantilla()
+    {
+        return Excel::download(
+            new ExcelExport([], CongregacionImportService::HEADER_PLANTILLA),
+            'Plantilla_Importar_Congregaciones.xlsx'
         );
     }
 
