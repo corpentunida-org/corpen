@@ -35,9 +35,10 @@ class ComaeTerImportController extends Controller
 
         $nombreOriginal = $request->file('archivo')->getClientOriginalName();
         $token = Str::uuid()->toString();
-        $ruta = $request->file('archivo')->storeAs('importaciones-comae-ter', $token . '.xls');
+        $ruta = $request->file('archivo')->storeAs('importaciones-comae-ter', $token . '.xls', 'local');
+        $disco = Storage::disk('local');
 
-        $filas = $this->servicio->leerExcel(Storage::path($ruta));
+        $filas = $this->servicio->leerExcel($disco->path($ruta));
         $analisis = $this->servicio->analizar($filas);
 
         return view('maestras.comaeter.importar.preview', [
@@ -54,13 +55,14 @@ class ComaeTerImportController extends Controller
         $request->validate(['token' => ['required', 'string'], 'archivo_nombre' => ['required', 'string']]);
 
         $ruta = 'importaciones-comae-ter/' . $request->input('token') . '.xls';
+        $disco = Storage::disk('local');
 
-        if (!Storage::exists($ruta)) {
+        if (! $disco->exists($ruta)) {
             return redirect()->route('maestras.comaeter.importar.index')
                 ->with('error', 'El archivo ya expiró o fue procesado. Vuelve a subirlo.');
         }
 
-        $filas = $this->servicio->leerExcel(Storage::path($ruta));
+        $filas = $this->servicio->leerExcel($disco->path($ruta));
         $resultado = $this->servicio->aplicar($filas);
 
         ComaeTerImportacion::create([
@@ -69,7 +71,7 @@ class ComaeTerImportController extends Controller
             'resumen' => $resultado,
         ]);
 
-        Storage::delete($ruta);
+        $disco->delete($ruta);
 
         return redirect()->route('maestras.comaeter.importar.index')->with(
             'success',

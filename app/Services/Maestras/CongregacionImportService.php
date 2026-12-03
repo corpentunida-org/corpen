@@ -25,6 +25,13 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  */
 class CongregacionImportService
 {
+    // El lector consume estas columnas por posición; conservar este orden en la plantilla.
+    public const HEADER_PLANTILLA = [
+        'Código', 'Nombre', 'Estado', 'Clase', 'Municipio-Departamento', 'Dirección',
+        'Teléfono', 'Celular', 'Distrito', 'Apertura', 'Cierre', 'Observación',
+        'Cédula Pastor', 'Nombre Pastor',
+    ];
+
     // Municipios "Municipio-Departamento" (ya normalizados: mayúsculas, sin tildes) cuyo texto
     // no matchea directo contra el catálogo real — encontrados al analizar el archivo de
     // septiembre 2026. Mapea al texto CORRECTO en el mismo formato, que sí matchea.

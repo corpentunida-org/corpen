@@ -193,41 +193,97 @@ class AuditoriaProyectosController extends Controller
     public function exportPdf(Request $request)
     {
         $date = now()->format('d/m/Y H:i');
-        // 1. Obtener TODOS los workflows para el listado general inicial
-        $todosLosWorkflows = Workflow::select('id', 'nombre', 'estado')->get();
-        // 2. Filtrar los Workflows Completos
-        $workflowsCompletos = Workflow::where('estado', 'completado')->get();
-        // 3. Filtrar los Workflows Incompletos incluyendo sus Tareas y los Eventos de esas tareas
-        $workflowsIncompletos = Workflow::where('estado', '!=', 'completado')
-            ->with(['tasks.histories.user']) // Trae las tareas, sus eventos y el usuario del evento
-            ->get()
-            ->map(function($workflow) {
-                $workflow->setRelation('tasks', $workflow->tasks->filter(function($task) {
-                    // Decodificar el JSON de la descripción
-                    $subtareasArray = json_decode($task->descripcion, true) ?? [];
-                    
-                    // Si no es un array válido o está vacío, omitimos esta tarea de la descripción de subtareas
-                    if (!is_array($subtareasArray) || empty($subtareasArray)) {
-                        return false; 
-                    }
 
-                    // Conservamos la tarea y le asignamos el array decodificado
-                    $task->subtareas_estructuradas = $subtareasArray;
-                    return true;
-                }));
+        // 1. Obtener TODOS los workflows con responsable, equipo y conteo de tareas
+        $todosLosWorkflows = Workflow::with(['asignado', 'creator', 'participantes'])
+            ->withCount([
+                'tasks',
+                'tasks as completed_tasks_count' => function ($q) {
+                    $q->whereIn('estado', ['completado', 'completada', 'finalizado']);
+                }
+            ])
+            ->orderByDesc('created_at')
+            ->get()
+            ->map(function ($wf) {
+                $wf->progreso = $wf->tasks_count > 0
+                    ? round(($wf->completed_tasks_count / $wf->tasks_count) * 100)
+                    : ($wf->estado === 'completado' ? 100 : 0);
+                return $wf;
+            });
+
+        // 2. Filtrar los Workflows Completos desde la colección ya cargada (ahorra consultas)
+        $workflowsCompletos = $todosLosWorkflows->filter(function ($wf) {
+            return strtolower($wf->estado) === 'completado';
+        });
+
+        // 3. Filtrar los Workflows Incompletos con sus Tareas, Responsables, Historial y Comentarios
+        $workflowsIncompletos = Workflow::where('estado', '!=', 'completado')
+            ->with([
+                'asignado',
+                'creator',
+                'participantes',
+                'tasks.user',
+                'tasks.histories.user',
+                'tasks.comments.user'
+            ])
+            ->get()
+            ->map(function ($workflow) {
+                $totalTasks = $workflow->tasks->count();
+                $completedTasks = $workflow->tasks->whereIn('estado', ['completado', 'completada', 'finalizado'])->count();
+                $workflow->progreso = $totalTasks > 0 ? round(($completedTasks / $totalTasks) * 100) : 0;
+
+                // Procesar tareas y unificar eventos (historial + comentarios)
+                $workflow->tasks->transform(function ($task) {
+                    $subtareasArray = json_decode($task->descripcion, true);
+                    $task->subtareas_estructuradas = (is_array($subtareasArray) && !empty($subtareasArray))
+                        ? $subtareasArray
+                        : [];
+
+                    // Unificamos historial de cambios y comentarios en $task->events para que la vista lo lea fácil
+                    $histories = $task->histories->map(function ($h) {
+                        return (object) [
+                            'created_at'  => $h->fecha_cambio ?? $h->created_at,
+                            'descripcion' => "Cambio de estado: " . ($h->estado_anterior ?? 'Inicio') . " -> " . $h->estado_nuevo,
+                            'user'        => $h->user,
+                            'tipo'        => 'Estado'
+                        ];
+                    });
+
+                    $comments = $task->comments->map(function ($c) {
+                        return (object) [
+                            'created_at'  => $c->created_at,
+                            'descripcion' => "Comentario: " . $c->comentario,
+                            'user'        => $c->user,
+                            'tipo'        => 'Nota'
+                        ];
+                    });
+
+                    $task->events = $histories->concat($comments)->sortByDesc('created_at')->take(5);
+                    return $task;
+                });
 
                 return $workflow;
             });
 
-        // 4. Generar el PDF enviando ÚNICAMENTE los datos requeridos
+        // 4. KPIs Globales para el encabezado del PDF
+        $kpis = [
+            'total'       => $todosLosWorkflows->count(),
+            'completados' => $workflowsCompletos->count(),
+            'incompletos' => $workflowsIncompletos->count(),
+            'cumplimiento'=> $todosLosWorkflows->count() > 0
+                ? round(($workflowsCompletos->count() / $todosLosWorkflows->count()) * 100, 1)
+                : 0,
+        ];
+
         $pdf = Pdf::loadView('flujo.auditoria.pdf', [
             'date'                 => $date,
+            'kpis'                 => $kpis,
             'todosLosWorkflows'    => $todosLosWorkflows,
             'workflowsCompletos'   => $workflowsCompletos,
             'workflowsIncompletos' => $workflowsIncompletos,
         ]);
 
         $pdf->setPaper('A4', 'portrait');
-        return $pdf->download('Reporte_Estructura_Workflows.pdf');
+        return $pdf->download('Reporte_Auditoria_Workflows_' . now()->format('Ymd') . '.pdf');
     }
 }

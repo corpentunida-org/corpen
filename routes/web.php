@@ -1075,6 +1075,7 @@ Route::prefix('maestras')
             ->middleware('candirect:maestras.congregaciones.importar')
             ->group(function () {
                 Route::get('/', [CongregacionImportController::class, 'index'])->name('index');
+                Route::get('plantilla', [CongregacionImportController::class, 'plantilla'])->name('plantilla');
                 Route::post('analizar', [CongregacionImportController::class, 'analizar'])->name('analizar');
                 Route::post('confirmar', [CongregacionImportController::class, 'confirmar'])->name('confirmar');
             });

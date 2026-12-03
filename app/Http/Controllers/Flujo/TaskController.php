@@ -54,8 +54,7 @@ class TaskController extends Controller
 
         // 6. LÓGICA AJAX
         if ($request->ajax()) {
-            return view('flujo.tasks.index', compact('tasks', 'users', 'workflows'))
-                ->fragment('tasks-list');
+            return response()->view('flujo.tasks.index', compact('tasks', 'users', 'workflows'));
         }
 
         return view('flujo.tasks.index', compact('tasks', 'users', 'workflows'));
