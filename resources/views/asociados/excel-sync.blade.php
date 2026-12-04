@@ -157,6 +157,7 @@
 
                                 <form action="{{ route('asociados.sincronizar.subir') }}" method="POST" enctype="multipart/form-data" id="formSubirExcel">
                                     @csrf
+                                    <input type="hidden" name="progreso_token" id="progresoTokenExcel">
                                     <div class="input-group input-group-sm mb-2">
                                         <span class="input-group-text bg-light text-muted border-end-0"><i class="fas fa-file-excel"></i></span>
                                         <input type="file" name="excel_file" class="form-control border-start-0" accept=".xlsx,.xls,.csv" required>
@@ -164,6 +165,16 @@
                                     <button type="submit" id="btnSubirExcel" class="btn btn-sm btn-success w-100 py-2 fw-semibold">
                                         <i class="fas fa-cogs me-1"></i> Procesar y Validar Lote
                                     </button>
+                                    <div id="progresoPanelExcel" class="d-none mt-3" role="status" aria-live="polite">
+                                        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                            <span id="progresoMensajeExcel" class="small fw-semibold text-secondary">Preparando el archivo...</span>
+                                            <span id="progresoPorcentajeExcel" class="small fw-bold text-secondary">0%</span>
+                                        </div>
+                                        <div class="progress" style="height: 8px;" role="progressbar" aria-label="Progreso de lectura y validación del Excel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                            <div id="progresoBarraExcel" class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 0%; transition: width .3s ease;"></div>
+                                        </div>
+                                        <div id="progresoConteoExcel" class="small text-muted text-end mt-1">Calculando total de filas...</div>
+                                    </div>
                                 </form>
                             </div>
                         </div>
@@ -453,6 +464,13 @@
                 const btnConfirmar = document.getElementById('btnConfirmarEnvioEstados');
                 const btnSubirExcel = document.getElementById('btnSubirExcel');
                 const formSubirExcel = document.getElementById('formSubirExcel');
+                const progresoPanelExcel = document.getElementById('progresoPanelExcel');
+                const progresoTokenExcel = document.getElementById('progresoTokenExcel');
+                const progresoMensajeExcel = document.getElementById('progresoMensajeExcel');
+                const progresoPorcentajeExcel = document.getElementById('progresoPorcentajeExcel');
+                const progresoConteoExcel = document.getElementById('progresoConteoExcel');
+                const progresoBarraExcel = document.getElementById('progresoBarraExcel');
+                const progresoTrackExcel = progresoPanelExcel ? progresoPanelExcel.querySelector('[role="progressbar"]') : null;
                 const modalEl = document.getElementById('modalConfirmarEstados');
                 const countEl = document.getElementById('cantidadAsociadosEditar');
                 const descEl = document.getElementById('descripcionAlcanceModal');
@@ -517,10 +535,122 @@
                 }
 
                 if (formSubirExcel && btnSubirExcel) {
-                    formSubirExcel.addEventListener('submit', function () {
+                    formSubirExcel.addEventListener('submit', function (event) {
+                        event.preventDefault();
+
+                        const token = window.crypto && window.crypto.randomUUID
+                            ? window.crypto.randomUUID()
+                            : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (char) {
+                                const random = Math.random() * 16 | 0;
+                                return (char === 'x' ? random : (random & 0x3 | 0x8)).toString(16);
+                            });
+
+                        progresoTokenExcel.value = token;
+                        progresoPanelExcel.classList.remove('d-none');
+                        progresoBarraExcel.style.width = '0%';
+                        progresoBarraExcel.classList.add('progress-bar-animated');
+                        progresoBarraExcel.classList.remove('bg-danger');
+                        progresoBarraExcel.classList.add('bg-success');
+                        progresoPorcentajeExcel.textContent = '0%';
+                        progresoConteoExcel.textContent = 'Calculando total de filas...';
+                        progresoMensajeExcel.textContent = 'Subiendo archivo para lectura...';
+
                         btnSubirExcel.disabled = true;
                         btnSubirExcel.classList.add('disabled');
-                        btnSubirExcel.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Validando columnas...';
+                        btnSubirExcel.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Procesando filas...';
+
+                        let consultandoProgreso = true;
+                        let temporizadorProgreso;
+                        const detenerConsulta = function () {
+                            consultandoProgreso = false;
+                            window.clearTimeout(temporizadorProgreso);
+                        };
+
+                        const consultarProgreso = async function () {
+                            if (!consultandoProgreso) return;
+
+                            try {
+                                const datosConsulta = new FormData();
+                                datosConsulta.append('_token', formSubirExcel.querySelector('input[name="_token"]').value);
+                                datosConsulta.append('consultar_progreso', '1');
+                                datosConsulta.append('token', token);
+
+                                const respuesta = await fetch(
+                                    formSubirExcel.action,
+                                    {
+                                        method: 'POST',
+                                        body: datosConsulta,
+                                        headers: { 'Accept': 'application/json' },
+                                        cache: 'no-store'
+                                    }
+                                );
+
+                                if (respuesta.status === 404) {
+                                    temporizadorProgreso = window.setTimeout(consultarProgreso, 500);
+                                    return;
+                                }
+                                if (!respuesta.ok) throw new Error('No se pudo consultar el avance del proceso.');
+
+                                const progreso = await respuesta.json();
+                                const porcentaje = Math.max(0, Math.min(100, Number(progreso.porcentaje) || 0));
+                                const total = Number(progreso.total) || 0;
+                                const procesadas = Number(progreso.procesadas) || 0;
+
+                                progresoBarraExcel.style.width = porcentaje + '%';
+                                progresoPorcentajeExcel.textContent = porcentaje + '%';
+                                progresoMensajeExcel.textContent = progreso.mensaje || 'Procesando filas...';
+                                progresoConteoExcel.textContent = total > 0
+                                    ? Math.min(procesadas, total).toLocaleString('es-CO') + ' de ' + total.toLocaleString('es-CO') + ' filas'
+                                    : 'Calculando total de filas...';
+                                if (progresoTrackExcel) progresoTrackExcel.setAttribute('aria-valuenow', String(porcentaje));
+
+                                if (progreso.estado === 'error') {
+                                    progresoBarraExcel.classList.remove('progress-bar-animated', 'bg-success');
+                                    progresoBarraExcel.classList.add('bg-danger');
+                                    consultandoProgreso = false;
+                                    return;
+                                }
+                                if (progreso.estado === 'completado') {
+                                    progresoBarraExcel.classList.remove('progress-bar-animated');
+                                    consultandoProgreso = false;
+                                    return;
+                                }
+                            } catch (error) {
+                                progresoMensajeExcel.textContent = error.message || 'Esperando avance del servidor...';
+                            }
+
+                            if (consultandoProgreso) {
+                                temporizadorProgreso = window.setTimeout(consultarProgreso, 700);
+                            }
+                        };
+
+                        consultarProgreso();
+
+                        fetch(formSubirExcel.action, {
+                            method: 'POST',
+                            body: new FormData(formSubirExcel),
+                            headers: { 'Accept': 'application/json' }
+                        })
+                            .then(async function (respuesta) {
+                                const resultado = await respuesta.json();
+                                if (!respuesta.ok) {
+                                    throw new Error(resultado.message || 'El servidor no pudo completar la validación del Excel.');
+                                }
+                                if (!resultado.redirect) {
+                                    throw new Error('El servidor no devolvió la vista de previsualización.');
+                                }
+                                detenerConsulta();
+                                window.location.assign(resultado.redirect);
+                            })
+                            .catch(function (error) {
+                                detenerConsulta();
+                                progresoMensajeExcel.textContent = error.message;
+                                progresoBarraExcel.classList.remove('progress-bar-animated', 'bg-success');
+                                progresoBarraExcel.classList.add('bg-danger');
+                                btnSubirExcel.disabled = false;
+                                btnSubirExcel.classList.remove('disabled');
+                                btnSubirExcel.innerHTML = textoOriginalSubir;
+                            });
                     });
                 }
             });

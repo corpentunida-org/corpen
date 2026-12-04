@@ -2,6 +2,7 @@
 
 namespace App\Imports\Asociado;
 
+use Closure;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
@@ -20,6 +21,10 @@ class AsociadosImport implements ToCollection, WithHeadingRow
     ];
 
     protected $rows = [];
+
+    public function __construct(private ?Closure $onProgress = null)
+    {
+    }
 
     private function normalizeHeadingKeys(Collection $row): array
     {
@@ -40,6 +45,16 @@ class AsociadosImport implements ToCollection, WithHeadingRow
      */
     public function collection(Collection $collection)
     {
+        $totalRows = $collection->filter(function (Collection $row) {
+            return !empty(trim((string) ($row['cedula'] ?? '')));
+        })->count();
+        $processedRows = 0;
+        $progressInterval = max(1, (int) ceil($totalRows / 100));
+
+        if ($this->onProgress) {
+            ($this->onProgress)('leyendo', 0, $totalRows, 0, 'Leyendo registros del archivo...');
+        }
+
         foreach ($collection as $row) {
             $row = $this->normalizeHeadingKeys($row);
 
@@ -100,6 +115,18 @@ class AsociadosImport implements ToCollection, WithHeadingRow
                 'observaciones_generales'   => $row['observaciones_generales'] ?? null,
                 'estado'                    => $row['estado'] ?? 'Activo',
             ];
+
+            $processedRows++;
+            if ($this->onProgress && ($processedRows % $progressInterval === 0 || $processedRows === $totalRows)) {
+                $percentage = $totalRows > 0 ? (int) floor(($processedRows / $totalRows) * 30) : 0;
+                ($this->onProgress)(
+                    'leyendo',
+                    $processedRows,
+                    $totalRows,
+                    $percentage,
+                    'Leyendo registros del archivo...'
+                );
+            }
         }
     }
 
