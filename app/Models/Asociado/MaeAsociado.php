@@ -37,43 +37,43 @@ class MaeAsociado extends Model
         // ---------------------------------------------------------
         // DATOS DE IDENTIDAD Y DEMOGRÁFICOS
         // ---------------------------------------------------------
-        'cedula', //en MaeTerceros se llama cod_ter
-        'nombre1', //en MaeTerceros se llama nom1
-        'nombre2', //en MaeTerceros se llama nom2
-        'apellido1', //en MaeTerceros se llama apl1
-        'apellido2',  //en MaeTerceros se llama apl2
-        'fecha_nacimiento', //en MaeTerceros se llama fec_nac
-        'lugar_expedicion_cedula', //en MaeTerceros se llama lugar_expcc
-        'fecha_expedicion', //en MaeTerceros se llama fec_expcc
-        'estado_civil', //en MaeTerceros se llama est_civil
+        'cedula',                  // en MaeTerceros se llama cod_ter
+        'nombre1',                 // en MaeTerceros se llama nom1
+        'nombre2',                 // en MaeTerceros se llama nom2
+        'apellido1',               // en MaeTerceros se llama apl1
+        'apellido2',               // en MaeTerceros se llama apl2
+        'fecha_nacimiento',        // en MaeTerceros se llama fec_nac
+        'lugar_expedicion_cedula', // en MaeTerceros se llama lugar_expcc
+        'fecha_expedicion',        // en MaeTerceros se llama fec_expcc
+        'estado_civil',            // en MaeTerceros se llama est_civil
 
         // ---------------------------------------------------------
         // DATOS DE CONTACTO
         // ---------------------------------------------------------
-        'correo_pastor', //en MaeTerceros se llama email
-        'celular_pastor', //en MaeTerceros se llama tel
-        'whatsapp', //en MaeTerceros se llama cel
+        'correo_pastor',  // en MaeTerceros se llama email
+        'celular_pastor', // en MaeTerceros se llama tel
+        'whatsapp',       // en MaeTerceros se llama cel
 
         // ---------------------------------------------------------
         // INFORMACIÓN MINISTERIAL Y CORPORATIVA
         // ---------------------------------------------------------
-        'fecha_afiliacion', //en MaeTerceros se llama fec_afiliacion
-        'distrito_actual', //en MaeTerceros se llama cod_dist
+        'fecha_afiliacion', // en MaeTerceros se llama fec_afiliacion
+        'distrito_actual',  // en MaeTerceros se llama cod_dist
         'ciudad_distrito',
         'direccion_distrito',
         'estado_pastor',
         'especificacion',
         'licencia',
         'pais',
-        'iglesia_actual', //en MaeTerceros se llama congrega
+        'iglesia_actual',   // en MaeTerceros se llama congrega
 
         // ---------------------------------------------------------
         // INFORMACIÓN FAMILIAR (CÓNYUGE)
         // ---------------------------------------------------------
-        'cedula_esposa', //en MaeTerceros se llama id_conyuge
-        'nombre_esposa', //en MaeTerceros se llama nom_conyug
-        'correo_esposa', //en MaeTerceros se llama mail_conyu
-        'celular_esposa', //en MaeTerceros se llama tel1
+        'cedula_esposa',  // en MaeTerceros se llama id_conyuge
+        'nombre_esposa',  // en MaeTerceros se llama nom_conyug
+        'correo_esposa',  // en MaeTerceros se llama mail_conyu
+        'celular_esposa', // en MaeTerceros se llama tel1
 
         // ---------------------------------------------------------
         // SOPORTES DOCUMENTALES (ANEXOS)
@@ -114,7 +114,6 @@ class MaeAsociado extends Model
 
     /**
      * Los atributos que deben ser convertidos (casteados) a tipos nativos.
-     * Esto le dice a Laravel cómo tratar estos datos al sacarlos de la DB.
      *
      * @var array<string, string>
      */
@@ -168,6 +167,57 @@ class MaeAsociado extends Model
     }
 
     /**
+     * Asigna los campos sincronizables de MaeAsociado sobre una instancia de MaeTerceros
+     * sin ejecutar consultas adicionales (reutilizable en guardado individual y carga masiva).
+     */
+    public function sincronizarTerceroEnMemoria(MaeTerceros $tercero): void
+    {
+        // ---------------------------------------------------------
+        // DATOS DE IDENTIDAD Y DEMOGRÁFICOS
+        // ---------------------------------------------------------
+        $tercero->cod_ter     = $this->cedula;
+        $tercero->nom1        = $this->nombre1;
+        $tercero->nom2        = $this->nombre2 ?? '';
+        $tercero->apl1        = $this->apellido1;
+        $tercero->apl2        = $this->apellido2 ?? '';
+        $tercero->nom_ter     = trim(preg_replace('/\s+/', ' ', "{$this->nombre1} {$this->nombre2} {$this->apellido1} {$this->apellido2}"));
+        $tercero->fec_nac     = $this->fecha_nacimiento;
+        $tercero->fec_expcc   = $this->fecha_expedicion;
+        $tercero->lugar_expcc = $this->lugar_expedicion_cedula ?? '';
+        $tercero->est_civil   = $this->estado_civil ?? '';
+        $tercero->pais        = $this->pais ?? 'Colombia';
+
+        // ---------------------------------------------------------
+        // DATOS DE CONTACTO
+        // ---------------------------------------------------------
+        $tercero->email       = $this->correo_pastor ?? '';
+        $tercero->tel         = $this->celular_pastor ?? '';
+        $tercero->cel         = $this->whatsapp ?? '';
+
+        // ---------------------------------------------------------
+        // INFORMACIÓN MINISTERIAL Y CORPORATIVA
+        // ---------------------------------------------------------
+        $tercero->fec_minis   = $this->fecha_afiliacion;
+        $tercero->cod_dist    = $this->distrito_actual ?? '';
+        $tercero->congrega    = mb_substr((string) ($this->iglesia_actual ?? ''), 0, 10, 'UTF-8');
+
+        // ---------------------------------------------------------
+        // INFORMACIÓN FAMILIAR (CÓNYUGE)
+        // ---------------------------------------------------------
+        $tercero->id_conyuge  = !empty($this->cedula_esposa) ? $this->cedula_esposa : null;
+        $tercero->nom_conyug  = $this->nombre_esposa ?? '';
+        $tercero->mail_conyu  = $this->correo_esposa ?? '';
+        $tercero->tel1        = $this->celular_esposa ?? '';
+
+        // Valores por defecto si se está creando un tercero nuevo
+        if (!$tercero->exists) {
+            $tercero->tdoc     = '13'; // Cédula por defecto
+            $tercero->tip_pers = 'N';  // Persona natural
+            $tercero->tipo_ter = 'A';  // Tipo Asociado
+        }
+    }
+
+    /**
      * ====================================================================
      * EVENTOS DEL MODELO (Simetría de estados y Sincronización con MaeTerceros)
      * ====================================================================
@@ -178,63 +228,23 @@ class MaeAsociado extends Model
             $asociado->aplicarSimetriaEstados();
         });
 
+        static::created(function (MaeAsociado $asociado) {
+            $asociado->radicado = 'R-' . $asociado->getKey();
+            $asociado->saveQuietly();
+        });
+
         static::saved(function ($asociado) {
-            // VERIFICACIÓN: Si se activó la bandera para omitir la sincronización, detenemos la ejecución.
+            // Si se activó la bandera para omitir la sincronización (ej. carga masiva por lotes), detenemos la ejecución.
             if (isset($asociado->skipTerceroSync) && $asociado->skipTerceroSync === true) {
                 return;
             }
 
             $tercero = MaeTerceros::where('cod_ter', $asociado->cedula)->first() ?? new MaeTerceros();
+            $asociado->sincronizarTerceroEnMemoria($tercero);
 
-            // ---------------------------------------------------------
-            // DATOS DE IDENTIDAD Y DEMOGRÁFICOS
-            // ---------------------------------------------------------
-            $tercero->cod_ter      = $asociado->cedula;
-            $tercero->nom1         = $asociado->nombre1;
-            $tercero->nom2         = $asociado->nombre2 ?? '';
-            $tercero->apl1         = $asociado->apellido1;
-            $tercero->apl2         = $asociado->apellido2 ?? '';
-            $tercero->nom_ter      = trim("{$asociado->nombre1} {$asociado->nombre2} {$asociado->apellido1} {$asociado->apellido2}");
-            $tercero->fec_nac      = $asociado->fecha_nacimiento; // Asume que BD acepta null en campos tipo Date
-            $tercero->fec_expcc    = $asociado->fecha_expedicion; // Asume que BD acepta null en campos tipo Date
-            $tercero->lugar_expcc  = $asociado->lugar_expedicion_cedula ?? '';
-            $tercero->est_civil    = $asociado->estado_civil ?? '';
-            $tercero->pais         = $asociado->pais ?? 'Colombia';
-
-            // ---------------------------------------------------------
-            // DATOS DE CONTACTO
-            // ---------------------------------------------------------
-            $tercero->email        = $asociado->correo_pastor ?? '';
-            $tercero->tel          = $asociado->celular_pastor ?? ''; // Mapeado a 'tel'
-            $tercero->cel          = $asociado->whatsapp ?? '';       // Mapeado a 'cel'
-
-            // ---------------------------------------------------------
-            // INFORMACIÓN MINISTERIAL Y CORPORATIVA
-            // ---------------------------------------------------------
-            $tercero->fec_minis    = $asociado->fecha_afiliacion;
-            $tercero->cod_dist     = $asociado->distrito_actual ?? '';  // Mapeado a 'cod_dist'
-
-            // SOLUCIÓN AL ERROR SQL: Cortamos el texto de la iglesia a un máximo de 30 caracteres
-            // para que encaje perfectamente en la tabla MaeTerceros sin causar colapsos.
-            $tercero->congrega     = substr($asociado->iglesia_actual ?? '', 0, 10);
-
-            // ---------------------------------------------------------
-            // INFORMACIÓN FAMILIAR (CÓNYUGE)
-            // ---------------------------------------------------------
-            // Si cedula_esposa está vacío, enviamos 'null' (ausencia de valor) en vez de '' (texto vacío)
-            $tercero->id_conyuge   = !empty($asociado->cedula_esposa) ? $asociado->cedula_esposa : null;
-            $tercero->nom_conyug   = $asociado->nombre_esposa ?? '';
-            $tercero->mail_conyu   = $asociado->correo_esposa ?? '';
-            $tercero->tel1         = $asociado->celular_esposa ?? '';   // Mapeado a 'tel1'
-
-            // Valores por defecto si se está creando un tercero nuevo
-            if (!$tercero->exists) {
-                $tercero->tdoc     = '13'; // Cédula por defecto
-                $tercero->tip_pers = 'N';  // Persona natural
-                $tercero->tipo_ter = 'A';  // Tipo Asociado
+            if (!$tercero->exists || $tercero->isDirty()) {
+                $tercero->saveQuietly();
             }
-
-            $tercero->saveQuietly();
         });
     }
 
@@ -247,12 +257,39 @@ class MaeAsociado extends Model
     /**
      * Relación 1 a 1 bidireccional: Un Asociado pertenece a un único Tercero.
      *
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsTo
+     * @return BelongsTo
      */
     public function tercero()
     {
-        // belongsTo(Modelo_Relacionado, 'llave_foranea_local', 'llave_primaria_del_otro_modelo')
         return $this->belongsTo(MaeTerceros::class, 'cedula', 'cod_ter');
+    }
+
+    /**
+     * Relación: Un asociado pertenece a una ciudad.
+     *
+     * @return BelongsTo
+     */
+    public function ciudad()
+    {
+        return $this->belongsTo(Ciudad::class, 'ciudad_distrito', 'id_ciudad');
+    }
+
+    /**
+     * Relación: Un asociado pertenece a un distrito.
+     *
+     * @return BelongsTo
+     */
+    public function distrito()
+    {
+        return $this->belongsTo(MaeDistritos::class, 'distrito_actual', 'COD_DIST');
+    }
+
+    /**
+     * Relación: Un asociado puede tener múltiples registros en la API de Cartera SIA.
+     */
+    public function registrosSiaApi()
+    {
+        return $this->hasMany(CarSiaApi::class, 'cedula', 'tercero');
     }
 
     /**
@@ -269,37 +306,6 @@ class MaeAsociado extends Model
      */
     public function getNombreCompletoAttribute()
     {
-        // trim() asegura que si no hay segundo nombre o apellido, no queden espacios dobles molestos
-        return trim("{$this->nombre1} {$this->nombre2} {$this->apellido1} {$this->apellido2}");
-    }
-
-    /**
-     * Relación: Un asociado pertenece a una ciudad.
-     *
-     * @return BelongsTo
-     */
-    public function ciudad()
-    {
-        // belongsTo(Modelo_Relacionado, 'llave_foranea_local', 'llave_primaria_del_otro_modelo')
-        return $this->belongsTo(Ciudad::class, 'ciudad_distrito', 'id_ciudad');
-    }
-
-    /**
-     * Relación: Un asociado pertenece a un distrito.
-     *
-     * @return BelongsTo
-     */
-    public function distrito()
-    {
-        // belongsTo(Modelo_Relacionado, 'llave_foranea_local', 'llave_primaria_del_otro_modelo')
-        return $this->belongsTo(MaeDistritos::class, 'distrito_actual', 'COD_DIST');
-    }
-
-    /**
-     * Relación: Un asociado puede tener múltiples registros en la API de Cartera SIA.
-     */
-    public function registrosSiaApi()
-    {
-        return $this->hasMany(CarSiaApi::class, 'cedula', 'tercero');
+        return trim(preg_replace('/\s+/', ' ', "{$this->nombre1} {$this->nombre2} {$this->apellido1} {$this->apellido2}"));
     }
 }

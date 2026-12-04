@@ -132,7 +132,7 @@
                                     </div>
                                     <h6 class="fw-bold text-dark mb-1" style="font-size: 0.95rem;">Exportar Plantilla Oficial</h6>
                                     <p class="text-muted small mb-4">
-                                        Descarga el archivo <code>.xlsx</code> con los expedientes actuales para registrar o actualizar datos de forma masiva.
+                                        Descarga el archivo <code>.xlsx</code> con los expedientes actuales para registrar o actualizar cualquiera de sus columnas de forma masiva.
                                     </p>
                                 </div>
                                 <a href="{{ route('asociados.sincronizar.descargar') }}" data-no-loading class="btn btn-sm btn-dark w-100 py-2 fw-semibold">
@@ -151,7 +151,7 @@
                                     </div>
                                     <h6 class="fw-bold text-dark mb-1" style="font-size: 0.95rem;">Subir y Previsualizar Lote</h6>
                                     <p class="text-muted small mb-3">
-                                        Sube el archivo (<code>.xlsx</code>, <code>.xls</code> o <code>.csv</code>). Se validarán cédulas y duplicados antes de aplicar.
+                                        Sube el archivo (<code>.xlsx</code>, <code>.xls</code> o <code>.csv</code>). Se validarán <strong>todas las columnas</strong> (fechas, correos, URLs, booleanos, distrito, ciudad, longitudes, cédulas y duplicados) antes de aplicar.
                                     </p>
                                 </div>
 
@@ -457,6 +457,9 @@
                 const countEl = document.getElementById('cantidadAsociadosEditar');
                 const descEl = document.getElementById('descripcionAlcanceModal');
 
+                const textoOriginalSubir = btnSubirExcel ? btnSubirExcel.innerHTML : '';
+                const textoOriginalConfirmar = btnConfirmar ? btnConfirmar.innerHTML : '';
+
                 const conteos = {
                     diferencias: {{ (int) ($conteoEstados['diferencias'] ?? (isset($diferenciasEstado) ? count($diferenciasEstado) : 0)) }},
                     todos: {{ (int) ($conteoEstados['todos'] ?? 0) }}
@@ -466,10 +469,12 @@
                     if (btnConfirmar) {
                         btnConfirmar.disabled = false;
                         btnConfirmar.classList.remove('disabled');
+                        btnConfirmar.innerHTML = textoOriginalConfirmar;
                     }
                     if (btnSubirExcel) {
                         btnSubirExcel.disabled = false;
                         btnSubirExcel.classList.remove('disabled');
+                        btnSubirExcel.innerHTML = textoOriginalSubir;
                     }
                 }
                 resetSyncButtons();
@@ -506,6 +511,7 @@
                     btnConfirmar.addEventListener('click', function () {
                         btnConfirmar.disabled = true;
                         btnConfirmar.classList.add('disabled');
+                        btnConfirmar.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Cuadrando estados...';
                         form.submit();
                     });
                 }
@@ -514,6 +520,7 @@
                     formSubirExcel.addEventListener('submit', function () {
                         btnSubirExcel.disabled = true;
                         btnSubirExcel.classList.add('disabled');
+                        btnSubirExcel.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Validando columnas...';
                     });
                 }
             });

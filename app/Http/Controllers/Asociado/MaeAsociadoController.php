@@ -14,6 +14,7 @@ use App\Imports\Asociado\AsociadosImport;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Auth;
@@ -31,7 +32,7 @@ class MaeAsociadoController extends Controller
         $expedientesInactivos = MaeAsociado::where('estado', 'Inactivo')->count();
         $digitalizadosEcm = MaeAsociado::where('cargado_ecm', true)->count();
 
-        $pendientesArchivo = MaeAsociado::where(function($q) {
+        $pendientesArchivo = MaeAsociado::where(function ($q) {
             $q->whereNull('radicado')->orWhere('radicado', '');
         })->count();
 
@@ -41,15 +42,15 @@ class MaeAsociadoController extends Controller
         // 3. Filtro por Buscador Global
         if ($request->filled('search')) {
             $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $query->where(function ($q) use ($search) {
                 $q->where('cedula', 'LIKE', "%{$search}%")
                   ->orWhere('nombre1', 'LIKE', "%{$search}%")
                   ->orWhere('apellido1', 'LIKE', "%{$search}%")
                   ->orWhere('distrito_actual', 'LIKE', "%{$search}%")
-                  ->orWhereHas('ciudad', function($qCiudad) use ($search) {
+                  ->orWhereHas('ciudad', function ($qCiudad) use ($search) {
                       $qCiudad->where('nombre', 'LIKE', "%{$search}%");
                   })
-                  ->orWhereHas('distrito', function($qDistrito) use ($search) {
+                  ->orWhereHas('distrito', function ($qDistrito) use ($search) {
                       $qDistrito->where('NOM_DIST', 'LIKE', "%{$search}%");
                   });
             });
@@ -68,7 +69,7 @@ class MaeAsociadoController extends Controller
                     $query->where('cargado_ecm', true);
                     break;
                 case 'pendientes':
-                    $query->where(function($q) {
+                    $query->where(function ($q) {
                         $q->whereNull('radicado')->orWhere('radicado', '');
                     });
                     break;
@@ -108,8 +109,8 @@ class MaeAsociadoController extends Controller
         try {
             $validated = $request->validated();
 
-            $validated['escaneado']        = $request->boolean('escaneado');
-            $validated['cargado_ecm']      = $request->boolean('cargado_ecm');
+            $validated['escaneado']        = (int) $request->boolean('escaneado');
+            $validated['cargado_ecm']      = (int) $request->boolean('cargado_ecm');
             $validated['validado_archivo'] = $request->boolean('validado_archivo');
             $validated['estado']           = $request->input('estado', 'Activo');
 
@@ -172,8 +173,8 @@ class MaeAsociadoController extends Controller
     {
         $validated = $request->validate($this->getValidationRules($maeAsociado->id));
 
-        $validated['escaneado']        = $request->boolean('escaneado');
-        $validated['cargado_ecm']      = $request->boolean('cargado_ecm');
+        $validated['escaneado']        = (int) $request->boolean('escaneado');
+        $validated['cargado_ecm']      = (int) $request->boolean('cargado_ecm');
         $validated['validado_archivo'] = $request->boolean('validado_archivo');
 
         try {
@@ -247,7 +248,7 @@ class MaeAsociadoController extends Controller
         // 2. Búsqueda general por Nombre o Cédula
         if ($request->filled('search')) {
             $search = trim($request->search);
-            $query->where(function($q) use ($search) {
+            $query->where(function ($q) use ($search) {
                 $q->where('cedula', 'LIKE', "%{$search}%")
                   ->orWhere('nombre1', 'LIKE', "%{$search}%")
                   ->orWhere('apellido1', 'LIKE', "%{$search}%");
@@ -741,6 +742,9 @@ class MaeAsociadoController extends Controller
         ]);
 
         try {
+            set_time_limit(300);
+            ini_set('memory_limit', '512M');
+
             $import = new AsociadosImport();
             Excel::import($import, $request->file('excel_file'));
             $filasRaw = $import->getRows();
@@ -749,55 +753,168 @@ class MaeAsociadoController extends Controller
                 return back()->with('error', 'El archivo Excel seleccionado se encuentra vacío.');
             }
 
-            $cedulasEnExcel = array_column($filasRaw, 'cedula');
-            $cedulasExistentes = MaeAsociado::whereIn('cedula', $cedulasEnExcel)->pluck('cedula')->toArray();
+            // 1. Verificar encabezados presentes en la plantilla
+            $columnasEsperadas = $this->getColumnasPlantilla();
+            $encabezadosArchivo = array_keys($filasRaw[0]);
+            $columnasObligatorias = ['cedula', 'nombre1', 'apellido1'];
+            $faltantesObligatorias = array_diff($columnasObligatorias, $encabezadosArchivo);
+
+            if (!empty($faltantesObligatorias)) {
+                return back()->with(
+                    'error',
+                    'La plantilla no contiene las columnas obligatorias: ' . implode(', ', $faltantesObligatorias)
+                );
+            }
+
+            // 2. Precargar catálogos y cédulas existentes en memoria
+            $distritosValidos = MaeDistritos::pluck('COD_DIST')
+                ->map(fn($v) => trim((string) $v))
+                ->flip()
+                ->toArray();
+
+            $ciudadesValidas = Ciudad::pluck('id_ciudad')
+                ->map(fn($v) => trim((string) $v))
+                ->flip()
+                ->toArray();
+
+            $cedulasEnExcel = array_values(array_unique(array_filter(array_map(
+                fn($f) => preg_replace('/[^0-9]/', '', (string) ($f['cedula'] ?? '')),
+                $filasRaw
+            ))));
+
+            $cedulasExistentes = [];
+            foreach (array_chunk($cedulasEnExcel, 1000) as $chunkCedulas) {
+                $encontradas = MaeAsociado::whereIn('cedula', $chunkCedulas)->pluck('cedula')->toArray();
+                $cedulasExistentes = array_merge($cedulasExistentes, $encontradas);
+            }
             $cedulasMap = array_flip($cedulasExistentes);
 
+            $reglasBase    = $this->getExcelValidationRules();
+            $camposFecha   = ['fecha_nacimiento', 'fecha_expedicion', 'fecha_afiliacion', 'fecha_ingreso_archivo'];
+            $camposBool    = ['escaneado', 'cargado_ecm', 'validado_archivo'];
+            $camposNoTexto = array_merge($camposFecha, $camposBool, ['cantidad_folios']);
+
             $filasProcesadas = [];
+            $filasConAdvertencias = [];
             $errores = [];
             $contadorNuevos = 0;
             $contadorActualizaciones = 0;
-
             $cedulasVistas = [];
 
-            foreach ($filasRaw as $index => $fila) {
+            foreach ($filasRaw as $index => $filaOriginal) {
                 $numeroLinea = $index + 2;
+                $erroresFila = [];
 
-                $cedulaOriginal = $fila['cedula'] ?? '';
-                $cedulaLimpia = preg_replace('/[^0-9]/', '', (string)$cedulaOriginal);
+                $fila = [];
+                foreach ($columnasEsperadas as $col) {
+                    if (array_key_exists($col, $filaOriginal)) {
+                        $val = $filaOriginal[$col];
 
-                if (empty($cedulaLimpia)) {
-                    $errores[] = "Línea {$numeroLinea}: La cédula está vacía o tiene texto inválido ('{$cedulaOriginal}').";
-                    continue;
-                }
+                        if ($val !== null && !in_array($col, $camposNoTexto, true)) {
+                            if (is_float($val) && floor($val) == $val) {
+                                $val = number_format($val, 0, '', '');
+                            } else {
+                                $val = (string) $val;
+                            }
+                        }
 
-                if (in_array($cedulaLimpia, $cedulasVistas)) {
-                    $errores[] = "Línea {$numeroLinea}: La cédula {$cedulaLimpia} está DUPLICADA en otra fila de tu archivo.";
-                    continue;
-                }
-                $cedulasVistas[] = $cedulaLimpia;
+                        if (is_string($val)) {
+                            $val = trim($val);
+                            if ($val === '' || str_starts_with($val, '#')) {
+                                $val = null;
+                            }
+                        }
 
-                foreach ($fila as $key => $value) {
-                    if (is_string($value) && str_starts_with(trim($value), '#')) {
-                        $fila[$key] = null;
+                        $fila[$col] = $val;
                     }
                 }
 
-                if (!empty($fila['cedula_esposa'])) {
-                    $esposaLimpia = preg_replace('/[^0-9]/', '', (string)$fila['cedula_esposa']);
-                    $fila['cedula_esposa'] = empty($esposaLimpia) ? null : $esposaLimpia;
+                // Errores críticos (nunca se pueden forzar): cédula vacía o duplicada
+                $cedulaOriginal = $fila['cedula'] ?? '';
+                $cedulaLimpia = preg_replace('/[^0-9]/', '', (string) $cedulaOriginal);
+
+                if ($cedulaLimpia === '') {
+                    $errores[] = "Línea {$numeroLinea} [cedula]: La cédula está vacía o tiene formato inválido ('{$cedulaOriginal}').";
+                    continue;
                 }
 
+                if (isset($cedulasVistas[$cedulaLimpia])) {
+                    $errores[] = "Línea {$numeroLinea} [cedula]: La cédula {$cedulaLimpia} está DUPLICADA (ya apareció en la línea {$cedulasVistas[$cedulaLimpia]}).";
+                    continue;
+                }
+                $cedulasVistas[$cedulaLimpia] = $numeroLinea;
                 $fila['cedula'] = $cedulaLimpia;
 
-                if (empty($fila['nombre1']) || empty($fila['apellido1'])) {
-                    $errores[] = "Línea {$numeroLinea}: Faltan campos obligatorios (nombre1 o apellido1).";
-                    continue;
+                if (!empty($fila['cedula_esposa'])) {
+                    $esposaLimpia = preg_replace('/[^0-9]/', '', (string) $fila['cedula_esposa']);
+                    $fila['cedula_esposa'] = $esposaLimpia !== '' ? $esposaLimpia : null;
+                }
+
+                // Validar fechas
+                foreach ($camposFecha as $campoFecha) {
+                    if (array_key_exists($campoFecha, $fila) && $fila[$campoFecha] !== null) {
+                        [$okFecha, $fechaNormalizada] = $this->parseDateStrict($fila[$campoFecha]);
+                        if (!$okFecha) {
+                            $erroresFila[] = "[{$campoFecha}]: fecha inválida ('{$fila[$campoFecha]}').";
+                            $fila[$campoFecha] = null; // Si se fuerza, guarda null para no romper SQL
+                        } else {
+                            $fila[$campoFecha] = $fechaNormalizada;
+                        }
+                    }
+                }
+
+                // Validar booleanos
+                foreach ($camposBool as $campoBool) {
+                    if (array_key_exists($campoBool, $fila) && $fila[$campoBool] !== null) {
+                        [$okBool, $boolNormalizado] = $this->parseBooleanStrict($fila[$campoBool]);
+                        if (!$okBool) {
+                            $erroresFila[] = "[{$campoBool}]: valor booleano inválido ('{$fila[$campoBool]}').";
+                            $fila[$campoBool] = false;
+                        } else {
+                            $fila[$campoBool] = $boolNormalizado;
+                        }
+                    }
+                }
+
+                // Validar llaves foráneas en memoria
+                if (!empty($fila['distrito_actual'])) {
+                    $codDist = trim((string) $fila['distrito_actual']);
+                    if (!isset($distritosValidos[$codDist])) {
+                        $erroresFila[] = "[distrito_actual]: el distrito '{$codDist}' no existe en MaeDistritos.";
+                    }
+                    $fila['distrito_actual'] = $codDist;
+                }
+
+                if (!empty($fila['ciudad_distrito'])) {
+                    $idCiudad = trim((string) $fila['ciudad_distrito']);
+                    if (!isset($ciudadesValidas[$idCiudad])) {
+                        $erroresFila[] = "[ciudad_distrito]: la ciudad '{$idCiudad}' no existe en geo_ciudades.";
+                    }
+                    $fila['ciudad_distrito'] = $idCiudad;
+                }
+
+                // Validar resto de columnas
+                $reglasFila = array_intersect_key($reglasBase, $fila);
+                $validator = Validator::make($fila, $reglasFila);
+
+                if ($validator->fails()) {
+                    foreach ($validator->errors()->messages() as $campo => $mensajes) {
+                        $erroresFila[] = "[{$campo}]: " . implode(' ', $mensajes);
+                    }
                 }
 
                 $existe = isset($cedulasMap[$fila['cedula']]);
                 $fila['accion'] = $existe ? 'UPDATE' : 'CREATE';
                 $fila['linea']  = $numeroLinea;
+
+                // Si tiene advertencias, se reporta pero también se guarda en $filasConAdvertencias por si el usuario decide forzar
+                if (!empty($erroresFila)) {
+                    $errores[] = "Línea {$numeroLinea} (Cédula {$cedulaLimpia}): " . implode(' | ', $erroresFila);
+                    if (!empty($fila['nombre1']) && !empty($fila['apellido1'])) {
+                        $filasConAdvertencias[] = $fila;
+                    }
+                    continue;
+                }
 
                 if ($existe) {
                     $contadorActualizaciones++;
@@ -816,9 +933,13 @@ class MaeAsociadoController extends Controller
             }
 
             $tercerosACrearCount = count($cedulasProcesables) - $tercerosExistentesCount;
+            $cantidadForzables = count($filasConAdvertencias);
 
             $cacheKey = 'import_asociados_' . Auth::id();
-            Cache::put($cacheKey, $filasProcesadas, now()->addHours(2));
+            Cache::put($cacheKey, [
+                'validas'      => $filasProcesadas,
+                'advertencias' => $filasConAdvertencias,
+            ], now()->addHours(2));
             session(['import_asociados_key' => $cacheKey]);
 
             return view('asociados.excel-preview', compact(
@@ -827,7 +948,8 @@ class MaeAsociadoController extends Controller
                 'contadorActualizaciones',
                 'tercerosExistentesCount',
                 'tercerosACrearCount',
-                'errores'
+                'errores',
+                'cantidadForzables'
             ));
 
         } catch (\Exception $e) {
@@ -839,93 +961,142 @@ class MaeAsociadoController extends Controller
     public function confirmarSincronizacion(Request $request)
     {
         set_time_limit(0);
+        ini_set('memory_limit', '512M');
         DB::disableQueryLog();
 
         $cacheKey = session('import_asociados_key');
-        $datos = Cache::get($cacheKey);
+        $cacheData = Cache::get($cacheKey);
 
-        $correcciones = $request->input('correcciones', []);
-
-        if (!empty($correcciones)) {
-            foreach ($datos as $key => $fila) {
-                if (isset($correcciones[$key])) {
-                    $datos[$key]['cedula']    = preg_replace('/[^0-9]/', '', $correcciones[$key]['cedula'] ?? $fila['cedula']);
-                    $datos[$key]['nombre1']   = $correcciones[$key]['nombre1'] ?? $fila['nombre1'];
-                    $datos[$key]['apellido1'] = $correcciones[$key]['apellido1'] ?? $fila['apellido1'];
-                }
-            }
-            $datos = array_filter($datos, fn($d) => !empty($d['cedula']));
-        }
-
-        if (!$datos || count($datos) === 0) {
+        if (!$cacheData) {
             return redirect()->route('asociados.sincronizar.index')
                 ->with('error', 'La sesión ha expirado o no se encontraron registros listos para confirmación.');
         }
 
-        try {
-            $chunks = array_chunk($datos, 100);
+        $forzarSobreescritura = $request->boolean('forzar_sobreescritura');
 
-            foreach ($chunks as $chunk) {
-                DB::reconnect();
+        // Compatibilidad con estructura nueva ['validas', 'advertencias']
+        $datos = $cacheData['validas'] ?? [];
+        if ($forzarSobreescritura && !empty($cacheData['advertencias'])) {
+            $datos = array_merge($datos, $cacheData['advertencias']);
+        }
+
+        $correcciones = $request->input('correcciones', []);
+        if (!empty($correcciones)) {
+            foreach ($datos as $key => $fila) {
+                if (isset($correcciones[$key])) {
+                    $datos[$key]['cedula']    = preg_replace('/[^0-9]/', '', $correcciones[$key]['cedula'] ?? $fila['cedula']);
+                    $datos[$key]['nombre1']   = trim((string) ($correcciones[$key]['nombre1'] ?? $fila['nombre1']));
+                    $datos[$key]['apellido1'] = trim((string) ($correcciones[$key]['apellido1'] ?? $fila['apellido1']));
+                }
+            }
+            $datos = array_values(array_filter($datos, fn($d) => !empty($d['cedula'])));
+        }
+
+        if (count($datos) === 0) {
+            return redirect()->route('asociados.sincronizar.index')
+                ->with('error', 'No se encontraron registros para procesar.');
+        }
+
+        $columnasValidas = $this->getColumnasPlantilla();
+        $terceroConnName = (new MaeTerceros())->getConnectionName();
+
+        // Límites de columnas para evitar SQL "Data too long" cuando se fuerza la sobreescritura
+        $limitesTexto = [
+            'cedula' => 15, 'nombre1' => 100, 'nombre2' => 100, 'apellido1' => 100, 'apellido2' => 100,
+            'lugar_expedicion_cedula' => 50, 'estado_civil' => 20, 'correo_pastor' => 100,
+            'celular_pastor' => 15, 'whatsapp' => 15, 'distrito_actual' => 50, 'ciudad_distrito' => 100,
+            'direccion_distrito' => 100, 'estado_pastor' => 20, 'especificacion' => 50, 'licencia' => 30,
+            'pais' => 30, 'iglesia_actual' => 100, 'cedula_esposa' => 15, 'nombre_esposa' => 100,
+            'correo_esposa' => 100, 'celular_esposa' => 15, 'doc_formulario_afiliacion' => 20,
+            'doc_autorizacion_datos' => 20, 'doc_cedula_pastor' => 20, 'doc_cedula_esposa' => 20,
+            'doc_licencia_pastoral' => 20, 'doc_registro_matrimonio' => 20, 'doc_id_hijos' => 20,
+            'ubicacion_ecm_link' => 255, 'radicado' => 20, 'ubicacion_carpeta' => 30,
+            'numero_caja' => 20, 'estado_conservacion' => 30, 'custodia_actual' => 50, 'estado' => 20,
+        ];
+
+        try {
+            foreach (array_chunk($datos, 100) as $chunk) {
+                $this->asegurarConexionActiva(null);
+                if ($terceroConnName) {
+                    $this->asegurarConexionActiva($terceroConnName);
+                }
+
+                $cedulasChunk = array_column($chunk, 'cedula');
+
+                $asociadosExistentes = MaeAsociado::whereIn('cedula', $cedulasChunk)
+                    ->get()
+                    ->keyBy('cedula');
+
+                $tercerosExistentes = MaeTerceros::whereIn('cod_ter', $cedulasChunk)
+                    ->get()
+                    ->keyBy('cod_ter');
+
                 DB::beginTransaction();
 
                 foreach ($chunk as $item) {
-                    $asociado = MaeAsociado::firstOrNew(['cedula' => $item['cedula']]);
-                    $asociado->skipTerceroSync = false;
+                    $cedula = $item['cedula'];
+                    $asociado = $asociadosExistentes->get($cedula) ?? new MaeAsociado(['cedula' => $cedula]);
+                    $asociado->skipTerceroSync = true;
 
-                    $asociado->fill([
-                        'cedula'                    => $item['cedula'],
-                        'nombre1'                   => $item['nombre1'],
-                        'nombre2'                   => $item['nombre2'] ?? null,
-                        'apellido1'                 => $item['apellido1'],
-                        'apellido2'                 => $item['apellido2'] ?? null,
-                        'fecha_nacimiento'          => $this->transformDate($item['fecha_nacimiento'] ?? null),
-                        'lugar_expedicion_cedula'   => $item['lugar_expedicion_cedula'] ?? null,
-                        'fecha_expedicion'          => $this->transformDate($item['fecha_expedicion'] ?? null),
-                        'estado_civil'              => $item['estado_civil'] ?? null,
-                        'correo_pastor'             => $item['correo_pastor'] ?? null,
-                        'celular_pastor'            => substr($item['celular_pastor'] ?? '', 0, 15),
-                        'whatsapp'                  => substr($item['whatsapp'] ?? '', 0, 15),
-                        'celular_esposa'            => substr($item['celular_esposa'] ?? '', 0, 15),
-                        'fecha_afiliacion'          => $this->transformDate($item['fecha_afiliacion'] ?? null),
-                        'distrito_actual'           => $item['distrito_actual'] ?? null,
-                        'ciudad_distrito'           => $item['ciudad_distrito'] ?? null,
-                        'direccion_distrito'        => $item['direccion_distrito'] ?? null,
-                        'estado_pastor'             => $item['estado_pastor'] ?? null,
-                        'especificacion'            => $item['especificacion'] ?? null,
-                        'licencia'                  => $item['licencia'] ?? null,
-                        'pais'                      => $item['pais'] ?? 'Colombia',
-                        'iglesia_actual'            => $item['iglesia_actual'] ?? null,
-                        'cedula_esposa'             => $item['cedula_esposa'] ?? null,
-                        'nombre_esposa'             => $item['nombre_esposa'] ?? null,
-                        'correo_esposa'             => $item['correo_esposa'] ?? null,
-                        'doc_formulario_afiliacion' => $item['doc_formulario_afiliacion'] ?? null,
-                        'doc_autorizacion_datos'    => $item['doc_autorizacion_datos'] ?? null,
-                        'doc_cedula_pastor'         => $item['doc_cedula_pastor'] ?? null,
-                        'doc_cedula_esposa'         => $item['doc_cedula_esposa'] ?? null,
-                        'doc_licencia_pastoral'     => $item['doc_licencia_pastoral'] ?? null,
-                        'doc_registro_matrimonio'   => $item['doc_registro_matrimonio'] ?? null,
-                        'doc_id_hijos'              => $item['doc_id_hijos'] ?? null,
-                        'radicado'                  => $item['radicado'] ?? null,
-                        'ubicacion_carpeta'         => $item['ubicacion_carpeta'] ?? null,
-                        'numero_caja'               => $item['numero_caja'] ?? null,
-                        'cantidad_folios'           => $item['cantidad_folios'] ?? 0,
-                        'fecha_ingreso_archivo'     => $this->transformDate($item['fecha_ingreso_archivo'] ?? null),
-                        'estado_conservacion'       => $item['estado_conservacion'] ?? null,
-                        'custodia_actual'           => $item['custodia_actual'] ?? null,
-                        'observaciones_archivo'     => $item['observaciones_archivo'] ?? null,
-                        'observaciones_generales'   => $item['observaciones_generales'] ?? null,
-                        'estado'                    => $item['estado'] ?? 'Activo',
-                        'ubicacion_ecm_link'        => $item['ubicacion_ecm_link'] ?? null,
-                        'escaneado'                 => $this->parseBoolean($item['escaneado'] ?? (!empty($item['radicado']))),
-                        'cargado_ecm'               => $this->parseBoolean($item['cargado_ecm'] ?? (!empty($item['ubicacion_ecm_link']))),
-                        'validado_archivo'          => $this->parseBoolean($item['validado_archivo'] ?? false),
-                    ]);
+                    $payload = [];
+                    foreach ($columnasValidas as $col) {
+                        if (array_key_exists($col, $item)) {
+                            $val = $item[$col];
 
+                            // Si se fuerza, asegurar que ningún string exceda el tamaño de la columna en MySQL
+                            if ($forzarSobreescritura && is_string($val) && isset($limitesTexto[$col])) {
+                                $val = mb_substr($val, 0, $limitesTexto[$col], 'UTF-8');
+                            }
+                            if ($col === 'cantidad_folios') {
+                                $val = is_numeric($val) ? max(0, (int) $val) : 0;
+                            }
+
+                            $payload[$col] = $val;
+                        }
+                    }
+
+                    if (!$asociado->exists) {
+                        $payload['pais']             = $payload['pais'] ?? 'Colombia';
+                        $payload['estado']           = $payload['estado'] ?? 'Activo';
+                        $payload['cantidad_folios']  = $payload['cantidad_folios'] ?? 0;
+                        $payload['escaneado']        = $payload['escaneado'] ?? !empty($payload['radicado']);
+                        $payload['cargado_ecm']      = $payload['cargado_ecm'] ?? !empty($payload['ubicacion_ecm_link']);
+                        $payload['validado_archivo'] = $payload['validado_archivo'] ?? false;
+                    } else {
+                        if (array_key_exists('cantidad_folios', $payload) && $payload['cantidad_folios'] === null) {
+                            $payload['cantidad_folios'] = 0;
+                        }
+                        if (array_key_exists('escaneado', $payload) && $payload['escaneado'] === null) {
+                            $payload['escaneado'] = !empty($payload['radicado'] ?? $asociado->radicado);
+                        }
+                        if (array_key_exists('cargado_ecm', $payload) && $payload['cargado_ecm'] === null) {
+                            $payload['cargado_ecm'] = !empty($payload['ubicacion_ecm_link'] ?? $asociado->ubicacion_ecm_link);
+                        }
+                        if (array_key_exists('validado_archivo', $payload) && $payload['validado_archivo'] === null) {
+                            $payload['validado_archivo'] = false;
+                        }
+                    }
+
+                    foreach (['escaneado', 'cargado_ecm'] as $campo) {
+                        if (array_key_exists($campo, $payload)) {
+                            $payload[$campo] = (int) (bool) $payload[$campo];
+                        }
+                    }
+
+                    $asociado->fill($payload);
                     $asociado->aplicarSimetriaEstados();
 
-                    if (!$asociado->save()) {
-                        throw new \RuntimeException('No se pudo guardar ni sincronizar el asociado ' . $item['cedula'] . '.');
+                    if (!$asociado->exists || $asociado->isDirty()) {
+                        if (!$asociado->save()) {
+                            throw new \RuntimeException("No se pudo guardar el asociado {$cedula}.");
+                        }
+                    }
+
+                    $tercero = $tercerosExistentes->get($cedula) ?? new MaeTerceros();
+                    $asociado->sincronizarTerceroEnMemoria($tercero);
+
+                    if (!$tercero->exists || $tercero->isDirty()) {
+                        $tercero->saveQuietly();
                     }
                 }
 
@@ -935,40 +1106,141 @@ class MaeAsociadoController extends Controller
             Cache::forget($cacheKey);
             session()->forget('import_asociados_key');
 
-            return redirect()->route('asociados.maestro.index')
-                ->with('success', 'Sincronización masiva finalizada. Se procesaron con éxito los expedientes.');
+            $totalProcesados = count($datos);
+            $modo = $forzarSobreescritura ? ' (saltando validaciones y sobreescribiendo)' : '';
 
-        } catch (\Exception $e) {
-            DB::rollBack();
-            Log::critical('Error en confirmación por lotes de Asociados: ' . $e->getMessage());
+            return redirect()->route('asociados.maestro.index')
+                ->with('success', "Sincronización masiva finalizada{$modo}. Se procesaron {$totalProcesados} expedientes.");
+
+        } catch (\Throwable $e) {
+            try {
+                if (DB::transactionLevel() > 0) {
+                    DB::rollBack();
+                }
+            } catch (\Throwable $rollbackEx) {
+                Log::warning('No se pudo ejecutar rollBack (conexión perdida): ' . $rollbackEx->getMessage());
+            }
+
+            Log::critical('Error en confirmación por lotes de Asociados: ' . $e->getMessage(), [
+                'trace' => $e->getTraceAsString(),
+            ]);
+
             return redirect()->route('asociados.sincronizar.index')
-                ->with('error', 'Fallo SQL Exacto: ' . $e->getMessage());
+                ->with('error', 'Error durante la sincronización: ' . $e->getMessage());
         }
     }
 
-    private function transformDate($value, $format = 'Y-m-d')
+    private function getColumnasPlantilla(): array
     {
-        if (!$value) return null;
+        return (new MaeAsociado())->getFillable();
+    }
+
+    private function getExcelValidationRules(): array
+    {
+        return [
+            'cedula'                    => 'required|string|max:15',
+            'nombre1'                   => 'required|string|max:100',
+            'nombre2'                   => 'nullable|string|max:100',
+            'apellido1'                 => 'required|string|max:100',
+            'apellido2'                 => 'nullable|string|max:100',
+            'fecha_nacimiento'          => 'nullable|date_format:Y-m-d',
+            'lugar_expedicion_cedula'   => 'nullable|string|max:50',
+            'fecha_expedicion'          => 'nullable|date_format:Y-m-d',
+            'estado_civil'              => 'nullable|string|max:20',
+            'correo_pastor'             => 'nullable|email|max:100',
+            'celular_pastor'            => 'nullable|string|max:15',
+            'whatsapp'                  => 'nullable|string|max:15',
+            'fecha_afiliacion'          => 'nullable|date_format:Y-m-d',
+            'distrito_actual'           => 'nullable|string|max:50',
+            'ciudad_distrito'           => 'nullable|string|max:100',
+            'direccion_distrito'        => 'nullable|string|max:100',
+            'estado_pastor'             => 'nullable|string|max:20',
+            'especificacion'            => 'nullable|string|max:50',
+            'licencia'                  => 'nullable|string|max:30',
+            'pais'                      => 'nullable|string|max:30',
+            'iglesia_actual'            => 'nullable|string|max:100',
+            'cedula_esposa'             => 'nullable|string|max:15',
+            'nombre_esposa'             => 'nullable|string|max:100',
+            'correo_esposa'             => 'nullable|email|max:100',
+            'celular_esposa'            => 'nullable|string|max:15',
+            'doc_formulario_afiliacion' => 'nullable|string|max:20',
+            'doc_autorizacion_datos'    => 'nullable|string|max:20',
+            'doc_cedula_pastor'         => 'nullable|string|max:20',
+            'doc_cedula_esposa'         => 'nullable|string|max:20',
+            'doc_licencia_pastoral'     => 'nullable|string|max:20',
+            'doc_registro_matrimonio'   => 'nullable|string|max:20',
+            'doc_id_hijos'              => 'nullable|string|max:20',
+            'escaneado'                 => 'nullable|boolean',
+            'cargado_ecm'               => 'nullable|boolean',
+            'ubicacion_ecm_link'        => 'nullable|url|max:255',
+            'validado_archivo'          => 'nullable|boolean',
+            'radicado'                  => 'nullable|string|max:20',
+            'ubicacion_carpeta'         => 'nullable|string|max:30',
+            'numero_caja'               => 'nullable|string|max:20',
+            'cantidad_folios'           => 'nullable|integer|min:0',
+            'fecha_ingreso_archivo'     => 'nullable|date_format:Y-m-d',
+            'estado_conservacion'       => 'nullable|string|max:30',
+            'custodia_actual'           => 'nullable|string|max:50',
+            'observaciones_archivo'     => 'nullable|string',
+            'observaciones_generales'   => 'nullable|string',
+            'estado'                    => 'nullable|string|max:20',
+        ];
+    }
+
+    private function parseDateStrict($value): array
+    {
+        if ($value === null || $value === '') {
+            return [true, null];
+        }
+
         try {
             if (is_numeric($value)) {
-                return \Carbon\Carbon::instance(\PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($value))->format($format);
+                $dt = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float) $value);
+                return [true, \Carbon\Carbon::instance($dt)->format('Y-m-d')];
             }
-            return \Carbon\Carbon::parse($value)->format($format);
-        } catch (\Exception $e) {
-            return null;
+
+            $str = trim((string) $value);
+            foreach (['Y-m-d', 'd/m/Y', 'd-m-Y', 'Y/m/d'] as $fmt) {
+                $parsed = \DateTime::createFromFormat($fmt, $str);
+                if ($parsed && $parsed->format($fmt) === $str) {
+                    return [true, $parsed->format('Y-m-d')];
+                }
+            }
+
+            return [true, \Carbon\Carbon::parse($str)->format('Y-m-d')];
+        } catch (\Throwable $e) {
+            return [false, null];
         }
     }
 
-    private function parseBoolean($value)
+    private function parseBooleanStrict($value): array
     {
-        if (is_bool($value)) return $value;
-        if (is_string($value)) {
-            $value = strtoupper(trim($value));
-            if (in_array($value, ['1', 'SI', 'SÍ', 'TRUE', 'VERDADERO', 'V'])) return true;
+        if ($value === null || $value === '') {
+            return [true, null];
         }
-        if ($value == 1) return true;
+        if (is_bool($value)) {
+            return [true, $value];
+        }
 
-        return false;
+        $norm = mb_strtoupper(trim((string) $value));
+        if (in_array($norm, ['1', 'SI', 'SÍ', 'S', 'TRUE', 'VERDADERO', 'V'], true)) {
+            return [true, true];
+        }
+        if (in_array($norm, ['0', 'NO', 'N', 'FALSE', 'FALSO', 'F'], true)) {
+            return [true, false];
+        }
+
+        return [false, null];
+    }
+
+    private function asegurarConexionActiva(?string $connection = null): void
+    {
+        try {
+            DB::connection($connection)->select('SELECT 1');
+        } catch (\Throwable $e) {
+            DB::purge($connection);
+            DB::reconnect($connection);
+        }
     }
 
     private function getValidationRules($id = null)
@@ -1083,7 +1355,7 @@ class MaeAsociadoController extends Controller
             MaeAsociado::with(['tercero:cod_ter,estado'])
                 ->select('id', 'cedula', 'estado', 'estado_pastor')
                 ->chunkById(200, function ($lote) use ($request, &$actualizados) {
-                    DB::reconnect();
+                    $this->asegurarConexionActiva(null);
                     DB::beginTransaction();
 
                     foreach ($lote as $asociado) {
@@ -1113,8 +1385,15 @@ class MaeAsociadoController extends Controller
 
             return redirect()->route('asociados.sincronizar.index')
                 ->with('success', "Actualización completada: {$actualizados} expediente(s) sincronizaron su estado desde MaeTerceros.");
-        } catch (\Exception $e) {
-            DB::rollBack();
+        } catch (\Throwable $e) {
+            try {
+                if (DB::transactionLevel() > 0) {
+                    DB::rollBack();
+                }
+            } catch (\Throwable $rollbackEx) {
+                Log::warning('No se pudo ejecutar rollBack en actualizarEstadosTerceros: ' . $rollbackEx->getMessage());
+            }
+
             Log::error('Error actualizando estados desde MaeTerceros: ' . $e->getMessage());
 
             return back()->with('error', 'No se pudieron actualizar los estados: ' . $e->getMessage());
