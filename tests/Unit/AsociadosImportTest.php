@@ -2,12 +2,71 @@
 
 namespace Tests\Unit;
 
+use App\Exports\Asociado\AsociadosExport;
 use App\Imports\Asociado\AsociadosImport;
+use App\Models\Asociado\MaeAsociado;
 use Illuminate\Support\Collection;
 use PHPUnit\Framework\TestCase;
 
 class AsociadosImportTest extends TestCase
 {
+    public function test_it_exports_ecm_flags_as_database_values(): void
+    {
+        $asociado = new MaeAsociado([
+            'escaneado' => 1,
+            'cargado_ecm' => 0,
+            'validado_archivo' => 1,
+        ]);
+        $asociado->setRelation('distrito', null);
+        $asociado->setRelation('ciudad', null);
+
+        $export = new AsociadosExport();
+        $row = $export->map($asociado);
+        $headings = $export->headings();
+
+        $this->assertSame(1, $row[array_search('Escaneado', $headings, true)]);
+        $this->assertSame(0, $row[array_search('Cargado ECM', $headings, true)]);
+        $this->assertSame(1, $row[array_search('Validado Archivo', $headings, true)]);
+    }
+
+    public function test_it_imports_numeric_ecm_flags_without_losing_zero_values(): void
+    {
+        $import = new AsociadosImport();
+        $import->collection(new Collection([
+            new Collection([
+                'cedula' => '12345',
+                'escaneado' => 1,
+                'cargado_ecm' => 0,
+                'validado_archivo' => 1,
+            ]),
+        ]));
+
+        $row = $import->getRows()[0];
+
+        $this->assertTrue($row['escaneado']);
+        $this->assertFalse($row['cargado_ecm']);
+        $this->assertTrue($row['validado_archivo']);
+    }
+
+    public function test_it_reports_progress_over_non_empty_excel_rows(): void
+    {
+        $updates = [];
+        $import = new AsociadosImport(function (...$progress) use (&$updates): void {
+            $updates[] = $progress;
+        });
+        $import->collection(new Collection([
+            new Collection(['cedula' => '12345']),
+            new Collection(['cedula' => '']),
+        ]));
+
+        $lastProgress = end($updates);
+
+        $this->assertSame('leyendo', $lastProgress[0]);
+        $this->assertSame(1, $lastProgress[1]);
+        $this->assertSame(1, $lastProgress[2]);
+        $this->assertSame(30, $lastProgress[3]);
+    }
+
     public function test_it_maps_exported_headings_to_associate_fields(): void
     {
         $import = new AsociadosImport();

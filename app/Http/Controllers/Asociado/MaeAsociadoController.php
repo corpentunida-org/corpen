@@ -111,7 +111,7 @@ class MaeAsociadoController extends Controller
 
             $validated['escaneado']        = (int) $request->boolean('escaneado');
             $validated['cargado_ecm']      = (int) $request->boolean('cargado_ecm');
-            $validated['validado_archivo'] = $request->boolean('validado_archivo');
+            $validated['validado_archivo'] = (int) $request->boolean('validado_archivo');
             $validated['estado']           = $request->input('estado', 'Activo');
 
             $asociado = new MaeAsociado($validated);
@@ -175,7 +175,7 @@ class MaeAsociadoController extends Controller
 
         $validated['escaneado']        = (int) $request->boolean('escaneado');
         $validated['cargado_ecm']      = (int) $request->boolean('cargado_ecm');
-        $validated['validado_archivo'] = $request->boolean('validado_archivo');
+        $validated['validado_archivo'] = (int) $request->boolean('validado_archivo');
 
         try {
             DB::transaction(function () use ($maeAsociado, $validated) {
@@ -720,8 +720,12 @@ class MaeAsociadoController extends Controller
         return response()->json(['status' => 'error', 'message' => 'Tercero no encontrado.'], 404);
     }
 
-    public function excelIndex()
+    public function excelIndex(Request $request)
     {
+        if ($request->boolean('preview')) {
+            return $this->previsualizarSincronizacion();
+        }
+
         $conteoEstados = $this->calcularConteoEstadosTerceros();
 
         return view('asociados.excel-sync', compact('conteoEstados'));
@@ -737,19 +741,52 @@ class MaeAsociadoController extends Controller
 
     public function subirExcel(Request $request)
     {
+        if ($request->boolean('consultar_progreso')) {
+            return $this->progresoSubidaExcel($request);
+        }
+
         $request->validate([
             'excel_file' => 'required|mimes:xlsx,xls,csv|max:51200',
+            'progreso_token' => 'nullable|uuid',
         ]);
+
+        $progresoToken = $request->input('progreso_token');
 
         try {
             set_time_limit(300);
             ini_set('memory_limit', '512M');
 
-            $import = new AsociadosImport();
+            $actualizarProgreso = function (
+                string $estado,
+                int $procesadas,
+                int $total,
+                int $porcentaje,
+                string $mensaje
+            ) use ($progresoToken): void {
+                if (!$progresoToken) {
+                    return;
+                }
+
+                Cache::put('asociados_excel_progreso_' . $progresoToken, [
+                    'estado' => $estado,
+                    'procesadas' => $procesadas,
+                    'total' => $total,
+                    'porcentaje' => max(0, min(100, $porcentaje)),
+                    'mensaje' => $mensaje,
+                ], now()->addMinutes(15));
+            };
+
+            $actualizarProgreso('iniciando', 0, 0, 0, 'Preparando el archivo...');
+
+            $import = new AsociadosImport($actualizarProgreso);
             Excel::import($import, $request->file('excel_file'));
             $filasRaw = $import->getRows();
 
             if (empty($filasRaw)) {
+                $actualizarProgreso('error', 0, 0, 0, 'El archivo no contiene registros para procesar.');
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => 'El archivo Excel seleccionado se encuentra vacío.'], 422);
+                }
                 return back()->with('error', 'El archivo Excel seleccionado se encuentra vacío.');
             }
 
@@ -760,11 +797,19 @@ class MaeAsociadoController extends Controller
             $faltantesObligatorias = array_diff($columnasObligatorias, $encabezadosArchivo);
 
             if (!empty($faltantesObligatorias)) {
+                $actualizarProgreso('error', 0, 0, 0, 'La plantilla no contiene las columnas obligatorias.');
+                $mensaje = 'La plantilla no contiene las columnas obligatorias: ' . implode(', ', $faltantesObligatorias);
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $mensaje], 422);
+                }
                 return back()->with(
                     'error',
-                    'La plantilla no contiene las columnas obligatorias: ' . implode(', ', $faltantesObligatorias)
+                    $mensaje
                 );
             }
+
+            $totalFilas = count($filasRaw);
+            $actualizarProgreso('preparando', 0, $totalFilas, 30, 'Comparando con los asociados existentes...');
 
             // 2. Precargar catálogos y cédulas existentes en memoria
             $distritosValidos = MaeDistritos::pluck('COD_DIST')
@@ -800,6 +845,26 @@ class MaeAsociadoController extends Controller
             $contadorNuevos = 0;
             $contadorActualizaciones = 0;
             $cedulasVistas = [];
+            $intervaloProgreso = max(1, (int) ceil($totalFilas / 100));
+            $actualizarFilaValidada = function (int $procesadas) use (
+                $totalFilas,
+                $intervaloProgreso,
+                $actualizarProgreso
+            ): void {
+                if ($procesadas % $intervaloProgreso !== 0 && $procesadas !== $totalFilas) {
+                    return;
+                }
+
+                $porcentaje = 30 + (int) floor(($procesadas / $totalFilas) * 65);
+                $actualizarProgreso(
+                    'validando',
+                    $procesadas,
+                    $totalFilas,
+                    $porcentaje,
+                    'Validando filas...'
+                );
+            };
+            $actualizarProgreso('validando', 0, $totalFilas, 30, 'Validando filas...');
 
             foreach ($filasRaw as $index => $filaOriginal) {
                 $numeroLinea = $index + 2;
@@ -835,11 +900,13 @@ class MaeAsociadoController extends Controller
 
                 if ($cedulaLimpia === '') {
                     $errores[] = "Línea {$numeroLinea} [cedula]: La cédula está vacía o tiene formato inválido ('{$cedulaOriginal}').";
+                    $actualizarFilaValidada($index + 1);
                     continue;
                 }
 
                 if (isset($cedulasVistas[$cedulaLimpia])) {
                     $errores[] = "Línea {$numeroLinea} [cedula]: La cédula {$cedulaLimpia} está DUPLICADA (ya apareció en la línea {$cedulasVistas[$cedulaLimpia]}).";
+                    $actualizarFilaValidada($index + 1);
                     continue;
                 }
                 $cedulasVistas[$cedulaLimpia] = $numeroLinea;
@@ -913,6 +980,7 @@ class MaeAsociadoController extends Controller
                     if (!empty($fila['nombre1']) && !empty($fila['apellido1'])) {
                         $filasConAdvertencias[] = $fila;
                     }
+                    $actualizarFilaValidada($index + 1);
                     continue;
                 }
 
@@ -923,8 +991,10 @@ class MaeAsociadoController extends Controller
                 }
 
                 $filasProcesadas[] = $fila;
+                $actualizarFilaValidada($index + 1);
             }
 
+            $actualizarProgreso('resumiendo', $totalFilas, $totalFilas, 95, 'Calculando el resumen del lote...');
             $cedulasProcesables = array_values(array_unique(array_column($filasProcesadas, 'cedula')));
             $tercerosExistentesCount = 0;
 
@@ -934,28 +1004,73 @@ class MaeAsociadoController extends Controller
 
             $tercerosACrearCount = count($cedulasProcesables) - $tercerosExistentesCount;
             $cantidadForzables = count($filasConAdvertencias);
+            $actualizarProgreso('completado', $totalFilas, $totalFilas, 100, 'Validación completa.');
 
             $cacheKey = 'import_asociados_' . Auth::id();
             Cache::put($cacheKey, [
                 'validas'      => $filasProcesadas,
                 'advertencias' => $filasConAdvertencias,
+                'previsualizacion' => [
+                    'contadorNuevos' => $contadorNuevos,
+                    'contadorActualizaciones' => $contadorActualizaciones,
+                    'tercerosExistentesCount' => $tercerosExistentesCount,
+                    'tercerosACrearCount' => $tercerosACrearCount,
+                    'errores' => $errores,
+                    'cantidadForzables' => $cantidadForzables,
+                ],
             ], now()->addHours(2));
             session(['import_asociados_key' => $cacheKey]);
 
-            return view('asociados.excel-preview', compact(
-                'filasProcesadas',
-                'contadorNuevos',
-                'contadorActualizaciones',
-                'tercerosExistentesCount',
-                'tercerosACrearCount',
-                'errores',
-                'cantidadForzables'
-            ));
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'redirect' => route('asociados.sincronizar.index', ['preview' => 1]),
+                ]);
+            }
+
+            return redirect()->route('asociados.sincronizar.index', ['preview' => 1]);
 
         } catch (\Exception $e) {
+            if (isset($actualizarProgreso)) {
+                $actualizarProgreso('error', 0, 0, 0, 'No se pudo completar el procesamiento del archivo.');
+            }
             Log::error('Error procesando importación masiva: ' . $e->getMessage());
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Ocurrió un problema crítico leyendo el archivo. Verifica el formato.',
+                ], 500);
+            }
             return back()->with('error', 'Ocurrió un problema crítico leyendo el archivo. Verifica el formato. Detalle: ' . $e->getMessage());
         }
+    }
+
+    private function progresoSubidaExcel(Request $request)
+    {
+        $validated = $request->validate([
+            'token' => 'required|uuid',
+        ]);
+
+        $progreso = Cache::get('asociados_excel_progreso_' . $validated['token']);
+        if (!$progreso) {
+            return response()->json(['estado' => 'iniciando'], 404);
+        }
+
+        return response()->json($progreso);
+    }
+
+    private function previsualizarSincronizacion()
+    {
+        $cacheKey = session('import_asociados_key');
+        $cacheData = $cacheKey ? Cache::get($cacheKey) : null;
+        $previsualizacion = $cacheData['previsualizacion'] ?? null;
+
+        if (!$previsualizacion) {
+            return redirect()->route('asociados.sincronizar.index')
+                ->with('error', 'No se encontró una previsualización vigente para mostrar.');
+        }
+
+        $previsualizacion['filasProcesadas'] = $cacheData['validas'] ?? [];
+
+        return view('asociados.excel-preview', $previsualizacion);
     }
 
     public function confirmarSincronizacion(Request $request)
@@ -1077,7 +1192,7 @@ class MaeAsociadoController extends Controller
                         }
                     }
 
-                    foreach (['escaneado', 'cargado_ecm'] as $campo) {
+                    foreach (['escaneado', 'cargado_ecm', 'validado_archivo'] as $campo) {
                         if (array_key_exists($campo, $payload)) {
                             $payload[$campo] = (int) (bool) $payload[$campo];
                         }

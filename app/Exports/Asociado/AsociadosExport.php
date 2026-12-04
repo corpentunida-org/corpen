@@ -79,10 +79,10 @@ class AsociadosExport implements FromQuery, WithHeadings, WithMapping, WithChunk
             $asociado->doc_id_hijos,
 
             // Gestión de Archivo Digital (ECM)
-            $asociado->escaneado ? 'Sí' : 'No',
-            $asociado->cargado_ecm ? 'Sí' : 'No',
+            (int) $asociado->escaneado,
+            (int) $asociado->cargado_ecm,
             $asociado->ubicacion_ecm_link,
-            $asociado->validado_archivo ? 'Sí' : 'No',
+            (int) $asociado->validado_archivo,
 
             // Gestión de Archivo Físico
             $asociado->ubicacion_carpeta,
