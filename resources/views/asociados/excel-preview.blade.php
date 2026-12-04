@@ -1,3 +1,4 @@
+{{-- vista de previsualización de Excel - resources/views/asociados/excel-preview.blade.php --}}
 <x-base-layout>
     <div class="task-index-wrapper exec-preview-board pb-5" style="background-color: #f8fafc; min-height: 100vh;">
         <!-- ==========================================
@@ -31,10 +32,13 @@
         </nav>
 
         @php
+            $totalEnMesa = count($filasProcesadas);
             $cantidadConflictos = collect($filasProcesadas)->filter(function ($fila) {
                 return empty($fila['cedula']) || empty($fila['nombre1']) || empty($fila['apellido1']);
             })->count();
             $cantidadOmitidos = isset($errores) ? count($errores) : 0;
+            $cantidadForzables = (int) ($cantidadForzables ?? 0);
+            $totalConForzado = $totalEnMesa + $cantidadForzables;
         @endphp
 
         <!-- ==========================================
@@ -57,7 +61,7 @@
                             Mesa de Confirmación de Datos
                         </h1>
                         <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.7rem;">
-                            {{ number_format(count($filasProcesadas)) }} en mesa
+                            {{ number_format($totalEnMesa) }} en mesa
                         </span>
                     </div>
                 </div>
@@ -69,34 +73,47 @@
                     <a href="{{ route('asociados.sincronizar.index') }}" class="btn btn-sm btn-light border text-danger fw-semibold" style="font-size: 0.75rem;">
                         <i class="fas fa-times me-1"></i>Cancelar Lote
                     </a>
-                    <button type="button" data-bs-toggle="modal" data-bs-target="#confirmarLoteModal" class="btn btn-sm btn-success fw-semibold px-3" style="font-size: 0.75rem;">
+                    <button type="button"
+                        data-bs-toggle="modal"
+                        data-bs-target="#confirmarLoteModal"
+                        class="btn btn-sm btn-success fw-semibold px-3"
+                        style="font-size: 0.75rem;"
+                        {{ $totalEnMesa === 0 ? 'disabled' : '' }}>
                         <i class="fas fa-check-double me-1"></i>Revisar y aplicar cambios
                     </button>
                 </div>
             </div>
         </header>
 
-        {{-- REGISTROS OMITIDOS POR SEGURIDAD (ENCOGIBLE) --}}
+        {{-- REGISTROS OMITIDOS POR SEGURIDAD (ABIERTO POR DEFECTO SI HAY ERRORES) --}}
         @if($cantidadOmitidos > 0)
             <div class="card shadow-none border mb-3 rounded-3 overflow-hidden" style="border-color: #fde68a !important;">
                 <div class="card-header bg-warning-subtle border-0 p-0">
-                    <button type="button" class="sec-collapse-trigger w-100 text-start bg-warning-subtle border-0 py-2 px-3 px-md-4 d-flex align-items-center justify-content-between collapsed" data-bs-toggle="collapse" data-bs-target="#collapseOmitidos" aria-expanded="false" aria-controls="collapseOmitidos">
-                        <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-column flex-md-row align-items-stretch align-items-md-center justify-content-between px-3 px-md-4 py-2 gap-2">
+                        <button type="button" class="sec-collapse-trigger text-start bg-warning-subtle border-0 p-0 d-flex align-items-center gap-2" data-bs-toggle="collapse" data-bs-target="#collapseOmitidos" aria-expanded="true" aria-controls="collapseOmitidos">
                             <span class="exec-sec-num bg-warning text-dark border-0">!</span>
                             <span class="text-dark fw-bold" style="font-size: 0.84rem;">
-                                Registros omitidos por seguridad ({{ $cantidadOmitidos }})
+                                Registros omitidos por validación ({{ number_format($cantidadOmitidos) }})
                             </span>
-                        </div>
-                        <div class="d-flex align-items-center gap-2">
-                            <span class="text-muted small d-none d-md-inline">Sin cédula válida o duplicados en Excel</span>
-                            <span class="sec-chevron-box text-dark"><i class="fas fa-chevron-down"></i></span>
-                        </div>
-                    </button>
+                            <span class="text-muted small d-none d-lg-inline">· Errores de validación en columnas o duplicados</span>
+                            <span class="sec-chevron-box text-dark ms-1"><i class="fas fa-chevron-down"></i></span>
+                        </button>
+
+                        @if($cantidadForzables > 0)
+                            <form id="form-forzar-lote" action="{{ route('asociados.sincronizar.confirmar') }}" method="POST" class="d-inline" onsubmit="return confirm('¿Seguro que deseas saltar las validaciones y sobreescribir {{ number_format($totalConForzado) }} registros de todas maneras?');">
+                                @csrf
+                                <input type="hidden" name="forzar_sobreescritura" value="1">
+                                <button type="submit" id="btn-forzar-sobreescritura" class="btn btn-sm btn-warning text-dark fw-bold border border-warning-subtle px-3" style="font-size: 0.75rem;">
+                                    <i class="fas fa-forward me-1"></i>Saltar validación y sobreescribir de todas maneras ({{ number_format($totalConForzado) }})
+                                </button>
+                            </form>
+                        @endif
+                    </div>
                 </div>
 
-                <div id="collapseOmitidos" class="collapse sec-collapsible-body">
+                <div id="collapseOmitidos" class="collapse show sec-collapsible-body">
                     <div class="card-body border-top bg-white p-3">
-                        <ul class="mb-0 small text-dark ps-3" style="max-height: 150px; overflow-y: auto;">
+                        <ul class="mb-0 small text-dark ps-3" style="max-height: 220px; overflow-y: auto;">
                             @foreach($errores as $error)
                                 <li class="mb-1">{{ $error }}</li>
                             @endforeach
@@ -190,7 +207,12 @@
                             <span class="sec-chevron-box text-secondary ms-1"><i class="fas fa-chevron-down"></i></span>
                         </button>
 
-                        <button type="button" data-bs-toggle="modal" data-bs-target="#confirmarLoteModal" class="btn btn-sm btn-dark fw-semibold px-3" style="font-size: 0.74rem;">
+                        <button type="button"
+                            data-bs-toggle="modal"
+                            data-bs-target="#confirmarLoteModal"
+                            class="btn btn-sm btn-dark fw-semibold px-3"
+                            style="font-size: 0.74rem;"
+                            {{ $totalEnMesa === 0 ? 'disabled' : '' }}>
                             <i class="fas fa-check-double me-1 text-success"></i>Confirmar Lote
                         </button>
                     </div>
@@ -211,7 +233,7 @@
                                     </tr>
                                 </thead>
                                 <tbody style="font-size: 0.83rem;">
-                                    @foreach($filasProcesadas as $index => $fila)
+                                    @forelse($filasProcesadas as $index => $fila)
                                         @php
                                             $tieneConflicto = empty($fila['cedula']) || empty($fila['nombre1']) || empty($fila['apellido1']);
                                         @endphp
@@ -275,7 +297,14 @@
                                                 </span>
                                             </td>
                                         </tr>
-                                    @endforeach
+                                    @empty
+                                        <tr>
+                                            <td colspan="6" class="text-center py-4 text-muted small">
+                                                <i class="fas fa-exclamation-circle text-warning me-1"></i>
+                                                No hay registros válidos listos para aplicar. Revisa los errores en el panel superior, corrige el archivo Excel o usa el botón de saltar validación si deseas sobreescribir de todas maneras.
+                                            </td>
+                                        </tr>
+                                    @endforelse
                                 </tbody>
                             </table>
                         </div>
@@ -283,9 +312,13 @@
 
                     <div class="card-footer bg-white border-top py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
                         <span class="text-muted small" style="font-size: 0.75rem;">
-                            Total en lote: <strong class="text-dark">{{ number_format(count($filasProcesadas)) }}</strong> registros
+                            Total en lote: <strong class="text-dark">{{ number_format($totalEnMesa) }}</strong> registros
                         </span>
-                        @if($cantidadConflictos > 0)
+                        @if($totalEnMesa === 0)
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1" style="font-size: 0.72rem;">
+                                Sin registros válidos para procesar
+                            </span>
+                        @elseif($cantidadConflictos > 0)
                             <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1" style="font-size: 0.72rem;">
                                 {{ $cantidadConflictos }} por corregir
                             </span>
@@ -311,7 +344,7 @@
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body small">
-                    <p class="mb-2 text-dark">Se procesarán <strong>{{ number_format(count($filasProcesadas)) }}</strong> asociados:</p>
+                    <p class="mb-2 text-dark">Se procesarán <strong>{{ number_format($totalEnMesa) }}</strong> asociados:</p>
                     <ul class="mb-3">
                         <li><strong>{{ number_format($contadorNuevos) }}</strong> asociados nuevos.</li>
                         <li><strong>{{ number_format($contadorActualizaciones) }}</strong> asociados existentes por actualizar.</li>
@@ -327,7 +360,7 @@
                     <button type="button" class="btn btn-sm btn-light border px-3" data-bs-dismiss="modal">
                         Volver a revisar
                     </button>
-                    <button type="submit" form="form-confirmar-lote" id="btn-confirmar-lote-submit" class="btn btn-sm btn-success px-4 fw-bold">
+                    <button type="submit" form="form-confirmar-lote" id="btn-confirmar-lote-submit" class="btn btn-sm btn-success px-4 fw-bold" {{ $totalEnMesa === 0 ? 'disabled' : '' }}>
                         <i class="fas fa-check-double me-1"></i> Confirmar y aplicar
                     </button>
                 </div>
@@ -490,23 +523,40 @@
                     });
                 }
 
-                // Evitar doble envío y restaurar botón si vuelve atrás (bfcache)
+                // Evitar doble envío y restaurar botones si vuelve atrás (bfcache)
                 const confirmSubmitBtn = document.getElementById('btn-confirmar-lote-submit');
                 const loteForm = document.getElementById('form-confirmar-lote');
+                const forzarForm = document.getElementById('form-forzar-lote');
+                const forzarBtn = document.getElementById('btn-forzar-sobreescritura');
+                const textoOriginalForzar = forzarBtn ? forzarBtn.innerHTML : '';
+                const loteVacio = {{ $totalEnMesa === 0 ? 'true' : 'false' }};
 
-                function resetLoteButton() {
-                    if (confirmSubmitBtn) {
+                function resetLoteButtons() {
+                    if (confirmSubmitBtn && !loteVacio) {
                         confirmSubmitBtn.disabled = false;
                         confirmSubmitBtn.classList.remove('disabled');
                     }
+                    if (forzarBtn) {
+                        forzarBtn.disabled = false;
+                        forzarBtn.classList.remove('disabled');
+                        forzarBtn.innerHTML = textoOriginalForzar;
+                    }
                 }
-                resetLoteButton();
-                window.addEventListener('pageshow', resetLoteButton);
+                resetLoteButtons();
+                window.addEventListener('pageshow', resetLoteButtons);
 
                 if (loteForm && confirmSubmitBtn) {
                     loteForm.addEventListener('submit', function () {
                         confirmSubmitBtn.disabled = true;
                         confirmSubmitBtn.classList.add('disabled');
+                    });
+                }
+
+                if (forzarForm && forzarBtn) {
+                    forzarForm.addEventListener('submit', function () {
+                        forzarBtn.disabled = true;
+                        forzarBtn.classList.add('disabled');
+                        forzarBtn.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Sobreescribiendo lote...';
                     });
                 }
             });
