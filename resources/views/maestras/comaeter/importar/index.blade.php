@@ -128,7 +128,7 @@
 
                 <div class="d-flex flex-wrap gap-1">
                     <a href="{{ route('maestras.comaeter.importar.plantilla') }}" data-no-loading class="g-pill g-pill-neutral">
-                        <i class="feather-download me-1"></i><span>Descargar plantilla</span>
+                        <i class="feather-download me-1"></i><span>Descargar copia completa</span>
                     </a>
                 </div>
             </div>
@@ -184,14 +184,23 @@
 
             {{-- Instrucciones y formulario de carga --}}
             <div class="filter-strip p-2 p-md-3 rounded-3 mb-2">
+                <h5 class="fw-bold mb-1">ACTUALIZAR TERCEROS (CoMae_ter)</h5>
                 <p class="text-muted small mb-2">
-                    Este archivo es el volcado general de Terceros del sistema externo (no solo pastores).
-                    Los terceros que <strong>no existen todavía</strong> en Maestra de Terceros (por cédula) se crean.
-                    Los que <strong>ya existen</strong> nunca se sobrescriben — solo se rellenan los campos que hoy
-                    tienen vacíos, en cualquiera de las columnas que coincidan con el Excel. Congregación y distrito
-                    no se tocan desde aquí, solo desde Congregaciones. En el siguiente paso vas a ver el reporte
-                    completo antes de que se guarde nada.
+                    Carga el export general de CoMae_ter. Se buscará cada tercero por la columna
+                    <code>cod_ter</code>: los que no existan se crearán; para los que ya existen, solo se
+                    completarán los campos vacíos con los datos del Excel. No se sobrescriben datos existentes
+                    ni se modifican <code>congrega</code> o <code>cod_dist</code>. Antes de aplicar los cambios,
+                    podrás revisar el análisis completo.
                 </p>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="text-muted small">Esta es la plantilla de encabezados para esta carga:</span>
+                    <a href="{{ route('maestras.comaeter.importar.plantilla-importacion') }}"
+                       data-no-loading
+                       class="g-pill g-pill-neutral">
+                        <i class="feather-download me-1"></i><span>Descargar plantilla CoMae_ter</span>
+                    </a>
+                </div>
 
                 <form action="{{ route('maestras.comaeter.importar.analizar') }}" method="POST" enctype="multipart/form-data" class="row g-2 align-items-end">
                     @csrf
@@ -214,6 +223,55 @@
                     <div class="col-12 col-md-4">
                         <button type="submit" class="g-pill g-pill-blue w-100 justify-content-center py-2">
                             <i class="feather-upload me-2"></i><span>Analizar</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="filter-strip p-2 p-md-3 rounded-3 mb-3">
+                <h5 class="fw-bold mb-1">ACTUALIZAR ESTADOS</h5>
+                <p class="text-muted small mb-2">
+                    Carga un Excel con las columnas <strong>Cédula</strong> y <strong>Estado</strong>.
+                    Se buscará cada cédula en <code>MaeTerceros.cod_ter</code> y solo se actualizará
+                    <code>cod_est</code>: Activo = <strong>5</strong>, Inactivo = <strong>1</strong>.
+                    Las cédulas sin coincidencia no modifican ningún registro.
+                </p>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="text-muted small">Esta es la plantilla que debes completar antes de cargar:</span>
+                    <a href="{{ route('maestras.comaeter.importar.plantilla-estados') }}"
+                       data-no-loading
+                       class="g-pill g-pill-neutral">
+                        <i class="feather-download me-1"></i><span>Descargar plantilla de estados</span>
+                    </a>
+                </div>
+
+                @if ($errors->has('archivo_estados'))
+                    <div class="alert alert-danger py-2 small" role="alert">
+                        {{ $errors->first('archivo_estados') }}
+                    </div>
+                @endif
+
+                <form action="{{ route('maestras.comaeter.importar.analizar-estados') }}"
+                      method="POST"
+                      enctype="multipart/form-data"
+                      class="row g-2 align-items-end">
+                    @csrf
+                    <div class="col-12 col-md-8">
+                        <label for="archivoEstados" class="form-label mini-label mb-1">Archivo Excel (.xlsx/.xls)</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text pastel-addon"><i class="feather-file-text"></i></span>
+                            <input type="file"
+                                   id="archivoEstados"
+                                   name="archivo_estados"
+                                   class="form-control pastel-input @error('archivo_estados') is-invalid @enderror"
+                                   accept=".xlsx,.xls"
+                                   required>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <button type="submit" class="g-pill g-pill-blue w-100 justify-content-center py-2">
+                            <i class="feather-search me-2"></i><span>Analizar cambios</span>
                         </button>
                     </div>
                 </form>

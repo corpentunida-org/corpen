@@ -175,19 +175,6 @@ class ComaeTerImportService
         return $this->columnasComparables = $columnas;
     }
 
-    /**
-     * Encabezados para la plantilla descargable: cod_ter/nom_ter primero (identifican la fila),
-     * seguidos de las columnas comparables en el mismo orden en que existen en MaeTerceros.
-     *
-     * @return string[]
-     */
-    public function columnasPlantilla(): array
-    {
-        // nom_ter ya es parte de las columnas comparables (se puede rellenar como cualquier
-        // otra) — array_unique evita que aparezca duplicada por venir también en el prefijo fijo.
-        return array_values(array_unique(['cod_ter', 'nom_ter', ...array_keys($this->columnasComparables())]));
-    }
-
     public function analizar(array $filas): array
     {
         $camposComparables = $this->columnasComparables();

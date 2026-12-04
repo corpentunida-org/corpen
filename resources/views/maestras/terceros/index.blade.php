@@ -178,7 +178,7 @@
                             <div class="mini-stat stat-active">
                                 <div class="min-w-0">
                                     <div class="mini-stat-label text-truncate">Activos</div>
-                                    <div class="mini-stat-val">{{ $activosCollection->count() }}</div>
+                                    <div class="mini-stat-val">{{ $activosTotal }}</div>
                                 </div>
                                 <span class="mini-stat-ico ico-active"><i class="feather-check-circle"></i></span>
                             </div>
@@ -187,7 +187,7 @@
                             <div class="mini-stat stat-inactive">
                                 <div class="min-w-0">
                                     <div class="mini-stat-label text-truncate">Inactivos</div>
-                                    <div class="mini-stat-val">{{ $inactivosCollection->count() }}</div>
+                                    <div class="mini-stat-val">{{ $inactivosTotal }}</div>
                                 </div>
                                 <span class="mini-stat-ico ico-inactive"><i class="feather-x-circle"></i></span>
                             </div>

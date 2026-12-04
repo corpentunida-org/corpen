@@ -1057,6 +1057,11 @@ Route::prefix('maestras')
             ->group(function () {
                 Route::get('/', [ComaeTerImportController::class, 'index'])->name('index');
                 Route::get('plantilla', [ComaeTerImportController::class, 'plantilla'])->name('plantilla');
+                Route::get('plantilla-importacion', [ComaeTerImportController::class, 'plantillaImportacion'])->name('plantilla-importacion');
+                Route::get('plantilla-estados', [ComaeTerImportController::class, 'plantillaEstados'])->name('plantilla-estados');
+                Route::post('analizar-estados', [ComaeTerImportController::class, 'analizarEstados'])->name('analizar-estados');
+                Route::post('confirmar-estados', [ComaeTerImportController::class, 'confirmarEstados'])->name('confirmar-estados');
+                Route::post('cancelar-estados', [ComaeTerImportController::class, 'cancelarEstados'])->name('cancelar-estados');
                 Route::post('analizar', [ComaeTerImportController::class, 'analizar'])->name('analizar');
                 Route::post('confirmar', [ComaeTerImportController::class, 'confirmar'])->name('confirmar');
             });
