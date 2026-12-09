@@ -29,3 +29,7 @@ yarn-error.log
 
 # Volcados de base de datos (scripts/copia-bd.sh): tienen datos personales, nunca a git
 /respaldos/
+
+# Plantillas de Excel con datos personales descargadas en la raíz (no subir)
+/*.xlsx
+*Zone.Identifier

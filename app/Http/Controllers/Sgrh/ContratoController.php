@@ -279,30 +279,15 @@ class ContratoController extends Controller
      */
     private function sincronizarEstadoColaborador(Empleado $empleado): void
     {
-        $tieneContratoActivo = $empleado->contratoActivo()->exists();
-
-        if ($tieneContratoActivo && $empleado->estado !== 'activo') {
-            // fecha_retiro se limpia aquí: si venía de 'retirado' (recontratación), no debe
-            // quedar una fecha de retiro vieja colgada en un colaborador que ya volvió a estar
-            // activo — antes vivía en el updateEstado() manual que se eliminó, ahora es este el
-            // único lugar donde 'activo' se asigna.
-            $empleado->update(['estado' => 'activo', 'fecha_retiro' => null]);
-            $this->auditoria("Colaborador " . \App\Http\Controllers\AuditoriaController::refColaborador($empleado->id) . " reactivado automáticamente (tiene un contrato activo)");
-        } elseif (!$tieneContratoActivo && $empleado->estado === 'activo') {
-            $empleado->update(['estado' => 'inactivo']);
-            $this->auditoria("Colaborador " . \App\Http\Controllers\AuditoriaController::refColaborador($empleado->id) . " inactivado automáticamente (sin contrato activo)");
-        }
+        // Lógica compartida con la importación de contratos (App\Services\Sgrh\HistorialContratos).
+        // fecha_retiro se limpia al reactivar: si venía de 'retirado' (recontratación), no debe
+        // quedar una fecha de retiro vieja colgada en un colaborador que ya volvió a estar activo.
+        app(\App\Services\Sgrh\HistorialContratos::class)->sincronizarEstadoColaborador($empleado);
     }
 
     private function registrarModificacion(Contrato $contrato, string $causal, ?string $observacion, ?array $snapshot = null): void
     {
-        ContratoModificacion::create([
-            'contrato_id' => $contrato->id,
-            'causal' => $causal,
-            'observacion' => $observacion,
-            'snapshot' => $snapshot,
-            'user_id' => Auth::id(),
-        ]);
+        app(\App\Services\Sgrh\HistorialContratos::class)->registrarModificacion($contrato, $causal, $observacion, $snapshot);
     }
 
     /**
@@ -313,24 +298,7 @@ class ContratoController extends Controller
      */
     private function snapshotDe(Contrato $contrato): array
     {
-        // 'load' (no 'loadMissing'): si el cargo/tipo acaba de cambiar en este mismo request,
-        // una relación ya cacheada en memoria seguiría apuntando al valor anterior aunque el
-        // atributo *_id ya esté actualizado — hay que refrescarla siempre, no solo si falta.
-        $contrato->load('tipoContrato', 'cargo.area', 'empleado.tercero');
-
-        return [
-            'tipo_contrato' => $contrato->tipoContrato->nombre,
-            'cargo' => $contrato->cargo->nombre,
-            'area' => $contrato->cargo->area->nombre ?? null,
-            'fecha_creacion_contrato' => $contrato->fecha_creacion_contrato?->format('Y-m-d'),
-            'fecha_inicio' => $contrato->fecha_inicio?->format('Y-m-d'),
-            'fecha_vencimiento' => $contrato->fecha_vencimiento?->format('Y-m-d'),
-            'estado' => $contrato->estado,
-            'salario_contrato' => $contrato->salario_contrato,
-            'documento_url' => $contrato->documento_url,
-            'empleado_nombre' => $contrato->empleado->nombre_completo,
-            'empleado_documento' => $contrato->empleado->tercero->cod_ter ?? null,
-        ];
+        return app(\App\Services\Sgrh\HistorialContratos::class)->snapshot($contrato);
     }
 
     /**

@@ -11,6 +11,9 @@
                 <i class="bi bi-exclamation-triangle"></i> Próximos a vencer
             </a>
             @can('sgrh.contrato.store')
+                <a href="{{ route('sgrh.contrato.importar') }}" class="btn btn-outline-primary px-4 me-2">
+                    <i class="bi bi-file-earmark-arrow-up"></i> Importar contratos
+                </a>
                 <a href="{{ route('sgrh.contrato.create') }}" class="btn btn-primary px-4">
                     <i class="bi bi-plus-circle"></i> Registrar contrato
                 </a>

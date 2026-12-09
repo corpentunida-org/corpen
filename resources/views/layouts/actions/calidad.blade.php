@@ -10,7 +10,7 @@
         @if (\App\Services\Calidad\CalidadAcceso::puede($calUser, \App\Services\Calidad\CalidadAcceso::ACCEDER))
             <li class="nxl-item">
                 <a class="nxl-link" href="{{ route('calidad.inicio') }}">
-                    <span class="nxl-mtext">Gestión documental</span>
+                    <span class="nxl-mtext">Información Documentada</span>
                 </a>
             </li>
             <li class="nxl-item">

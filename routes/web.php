@@ -398,6 +398,8 @@ Route::prefix('exequiales')->group(function () {
 //RUTAS SEGUROS
 Route::prefix('seguros')->group(function () {
     Route::get('/poliza/formato', [SegPolizaController::class, 'exportarFormato'])->name('seguros.poliza.formato');
+    Route::get('/poliza-tercero/{cedula}', [SegPolizaController::class, 'terceroMaestra'])
+        ->middleware(['auth', 'candirect:seguros.poliza.index'])->name('seguros.poliza.tercero');
     Route::resource('poliza', SegPolizaController::class)->names('seguros.poliza')->middleware(['auth', 'candirect:seguros.poliza.index']);
     Route::get('/polizaname/{name}', [SegPolizaController::class, 'namesearch'])->name('poliza.search');
     Route::resource('plan', SegPlanController::class)->names('seguros.planes')->middleware('auth');
@@ -2314,6 +2316,14 @@ Route::prefix('sgrh')
             Route::get('empleados/buscar-tercero', [SgrhEmpleadoController::class, 'buscarTercero'])->name('empleado.buscarTercero');
             Route::post('empleados', [SgrhEmpleadoController::class, 'store'])->name('empleado.store');
         });
+        // Importar colaboradores desde Excel (crea y actualiza: exige store y update)
+        Route::middleware(['can:sgrh.empleado.store', 'can:sgrh.empleado.update'])
+            ->controller(\App\Http\Controllers\Sgrh\ImportarColaboradoresController::class)->group(function () {
+                Route::get('empleados/importar', 'form')->name('empleado.importar');
+                Route::get('empleados/importar/plantilla', 'plantilla')->name('empleado.importar.plantilla');
+                Route::post('empleados/importar', 'analizar')->name('empleado.importar.analizar');
+                Route::post('empleados/importar/confirmar', 'confirmar')->name('empleado.importar.confirmar');
+            });
         Route::middleware('can:sgrh.empleado.update')->group(function () {
             Route::put('empleados/{empleado}', [SgrhEmpleadoController::class, 'update'])->name('empleado.update');
 
@@ -2367,6 +2377,13 @@ Route::prefix('sgrh')
         Route::middleware('can:sgrh.contrato.store')->group(function () {
             Route::get('contratos/create', [SgrhContratoController::class, 'create'])->name('contrato.create');
             Route::post('contratos', [SgrhContratoController::class, 'store'])->name('contrato.store');
+            // Importar contratos desde Excel (crea; actualiza existentes solo si se confirma; ver ImportadorContratos)
+            Route::controller(\App\Http\Controllers\Sgrh\ImportarContratosController::class)->group(function () {
+                Route::get('contratos/importar', 'form')->name('contrato.importar');
+                Route::get('contratos/importar/plantilla', 'plantilla')->name('contrato.importar.plantilla');
+                Route::post('contratos/importar', 'analizar')->name('contrato.importar.analizar');
+                Route::post('contratos/importar/confirmar', 'confirmar')->name('contrato.importar.confirmar');
+            });
         });
         Route::middleware('can:sgrh.contrato.update')->group(function () {
             Route::get('contratos/{contrato}/edit', [SgrhContratoController::class, 'edit'])->name('contrato.edit');
@@ -2531,9 +2548,14 @@ Route::middleware(['auth', 'calidad.autorizacion'])
         // Usuarios por área (rol consulta / editor / responsable) y código del área
         Route::get('areas',[\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'index'])->name('areas.index');
         Route::get('areas/buscar-usuarios', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'buscarUsuarios'])->name('areas.buscar-usuarios');
+        // Mapa de procesos (tipo → proceso → subproceso), en la misma pantalla y con el mismo permiso
+        Route::post('areas/procesos', [\App\Http\Controllers\Calidad\ProcesoController::class, 'store'])->name('areas.procesos.store');
+        Route::patch('areas/procesos/{proceso}', [\App\Http\Controllers\Calidad\ProcesoController::class, 'update'])->whereNumber('proceso')->name('areas.procesos.update');
+        Route::delete('areas/procesos/{proceso}', [\App\Http\Controllers\Calidad\ProcesoController::class, 'destroy'])->whereNumber('proceso')->name('areas.procesos.destroy');
         Route::post('areas/miembros', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'store'])->name('areas.miembros.store');
         Route::patch('areas/miembros/{miembro}', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'update'])->name('areas.miembros.update');
         Route::delete('areas/miembros/{miembro}', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'destroy'])->name('areas.miembros.destroy');
         Route::patch('areas/{area}/codigo', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'actualizarCodigo'])->name('areas.codigo');
+        Route::patch('areas/{area}/proceso', [\App\Http\Controllers\Calidad\AreaUsuarioController::class, 'actualizarProceso'])->name('areas.proceso');
     });
 // FIN MÓDULO CALIDAD

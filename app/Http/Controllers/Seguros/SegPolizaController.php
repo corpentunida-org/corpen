@@ -55,90 +55,138 @@ class SegPolizaController extends Controller
     {
         $terceroontable = SegTercero::where('cedula', $request->tercedula)->exists();
         if ($terceroontable) {
-            return redirect()->route('seguros.poliza.create')->with('error', 'Ya existe un tercero con la cédula ingresada');
+            return redirect()->route('seguros.poliza.create')->withInput()->with('error', 'Ya existe un tercero con la cédula ingresada');
         }
-        // Antes: `new ComaeTerController()` — ese controlador exige ExequialApiService en su
-        // constructor (sin valor por defecto), así que instanciarlo "a mano" sin pasar por el
-        // contenedor de Laravel tiraba un ArgumentCountError fatal en TODA creación de póliza,
-        // sin importar el tercero ni el estado de Siasoft. app() resuelve la dependencia.
-        $controllerapi = app(ComaeTerController::class);
-        $terapi = $controllerapi->show($request->tercedula);
-        // Antes solo miraba "!== 404" para decidir seguir — un 503 (token de Siasoft vencido,
-        // ver ExequialApiService::send()) o cualquier otro código inesperado caía en el "else" y
-        // creaba el tercero igual, sin haber confirmado nunca que existe en Siasoft. Ahora exige
-        // el 200 real de éxito y distingue el mensaje según la causa.
-        if ($terapi->getStatusCode() === 200) {
-            $tercero = SegTercero::create([
-                'cedula' => $request->tercedula,
-                'nombre' => strtoupper($request->ternombre),
-                'fechaNacimiento' => $request->fechaNacimiento,
-                'telefono' => $request->tertelefono,
-                'genero' => $request->tergenero,
-                'distrito' => $request->terdistrito,
+        // El tercero debe existir: en la Maestra de Terceros (de ahí toman el nombre la póliza y el
+        // asegurado; vale para pastores, músicos, empleados…) o, si no está ahí, en Siasoft
+        // (/api/Pastors, que solo reconoce pastores). Si no aparece en ninguno, el usuario puede
+        // elegir agregarlo a la Maestra con los datos del formulario (agregar_tercero=1).
+        $siasoft = null;
+        if (!MaeTerceros::where('cod_ter', $request->tercedula)->exists()
+            && ($siasoft = $this->consultarSiasoft($request->tercedula))['codigo'] !== 200) {
+            if (!$request->boolean('agregar_tercero')) {
+                return redirect()->route('seguros.poliza.create')->withInput()
+                    ->with('tercero_inexistente', true)
+                    ->with('error', "Tercero inexistente: la cédula {$request->tercedula} no está en la Maestra de Terceros"
+                        . ($siasoft['codigo'] === 503
+                            ? ' y no se pudo consultar Siasoft (el token de autenticación venció o es inválido; avisa a Sistemas).'
+                            : ' ni como pastor o músico en Siasoft.'));
+            }
+            $request->validate([
+                'ter_nom1' => 'required|string|max:60', 'ter_nom2' => 'nullable|string|max:60',
+                'ter_apl1' => 'required|string|max:60', 'ter_apl2' => 'nullable|string|max:60',
+                'fechaNacimiento' => 'required|date|before:today',
+            ], [
+                'ter_nom1.required' => 'Para agregar el tercero falta el primer nombre.',
+                'ter_apl1.required' => 'Para agregar el tercero falta el primer apellido.',
+                'fechaNacimiento.before' => 'La fecha de nacimiento debe ser anterior a hoy.',
             ]);
-            if ($request->estitular === '1') {
-                $asegurado = SegAsegurado::create([
-                    'cedula' => $tercero->cedula,
-                    'parentesco' => 'AF',
-                    'titular' => $tercero->cedula,
-                ]);
-            } else {
-                $asegurado = SegAsegurado::create([
-                    'cedula' => $tercero->cedula,
-                    'parentesco' => $request->parentesco,
-                    'titular' => $request->titularasegurado,
-                ]);
-            }
-            
-            // Reactivado: estaba comentado (regresión, no algo desactivado a propósito — el
-            // formulario create.blade.php sigue pidiendo todos estos campos como obligatorios:
-            // selectPlanes, valorpagaraseguradora, etc.) y el código de abajo (auditoria/redirect)
-            // ya hacía referencia a $poliza como si existiera, así que también estaba roto.
-            // Columnas y modelos verificados contra el esquema real antes de reactivar.
-            $plan = SegPlan::find($request->selectPlanes);
-            $valorPrimaFinal = $plan->prima_aseguradora;
-            if ($request->extra_prima !== null && $request->extra_prima != 0) {
-                $valorPrimaFinal += ($plan->prima_aseguradora * $request->extra_prima) / 100;
-            }
-            $poliza = SegPoliza::create([
-                'seg_asegurado_id' => $asegurado->cedula,
-                'seg_convenio_id' => substr((string) $plan->seg_convenio_id, 4),
-                'active' => true,
-                'fecha_inicio' => Carbon::now()->toDateString(),
-                'seg_plan_id' => $request->selectPlanes,
-                'valor_asegurado' => $plan->valor,
-                'valor_prima' => $valorPrimaFinal,
-                'extra_prima' => $request->extra_prima,
-                'descuento' => $request->desval,
-                'descuentopor' => $request->despor,
-                'valorpagaraseguradora' => $request->valorpagaraseguradora,
+            $partes = array_map(fn ($v) => mb_strtoupper(trim((string) $v)), $request->only('ter_nom1', 'ter_nom2', 'ter_apl1', 'ter_apl2'));
+            $maestra = MaeTerceros::create([
+                'cod_ter'  => $request->tercedula,
+                'nom_ter'  => implode(' ', array_filter([$partes['ter_apl1'], $partes['ter_apl2'], $partes['ter_nom1'], $partes['ter_nom2']])),
+                'nom1'     => $partes['ter_nom1'],
+                'nom2'     => $partes['ter_nom2'] ?: null,
+                'apl1'     => $partes['ter_apl1'],
+                'apl2'     => $partes['ter_apl2'] ?: null,
+                'fec_nac'  => $request->fechaNacimiento,
+                'tel1'     => $request->tertelefono,
+                'sexo'     => $request->tergenero,
+                'cod_dist' => $request->terdistrito,
             ]);
-            if ($request->agregarbene) {
-                SegBeneficios::create([
-                    'cedulaAsegurado' => $asegurado->cedula,
-                    'poliza' => $poliza->id,
-                    'porcentajeDescuento' => $request->despor,
-                    'valorDescuento' => $request->desval,
-                ]);
-            }
-
-            $this->auditoria('TERCERO CREADO ' . \App\Http\Controllers\AuditoriaController::refTercero($tercero->cedula));
-            $this->auditoria('ASEGURADO CREADO ' . \App\Http\Controllers\AuditoriaController::refTercero($asegurado->cedula));
-            $this->auditoria('POLIZA CREADA ID ' . $poliza->id);
-
-            return redirect()
-                ->route('seguros.poliza.show', ['poliza' => 1, 'id' => $tercero->cedula])
-                ->with('success', 'Se creó correctamente la póliza');
+            $this->auditoria('TERCERO AGREGADO A MAESTRA DESDE PÓLIZA ' . \App\Http\Controllers\AuditoriaController::refTercero($maestra->cod_ter));
         }
 
-        if ($terapi->getStatusCode() === 503) {
-            // Mismo problema que en Exequiales: token de Siasoft (TOKEN_ADMIN) vencido o
-            // inválido — no es que este tercero no exista.
-            return redirect()->route('seguros.poliza.create')->with('error',
-                'No se pudo validar con Siasoft: el token de autenticación venció o es inválido. Contacta a Sistemas.');
+        $tercero = SegTercero::create([
+            'cedula' => $request->tercedula,
+            'nombre' => strtoupper($request->ternombre),
+            'fechaNacimiento' => $request->fechaNacimiento,
+            'telefono' => $request->tertelefono,
+            'genero' => $request->tergenero,
+            'distrito' => $request->terdistrito,
+        ]);
+        if ($request->estitular === '1') {
+            $asegurado = SegAsegurado::create([
+                'cedula' => $tercero->cedula,
+                'parentesco' => 'AF',
+                'titular' => $tercero->cedula,
+            ]);
+        } else {
+            $asegurado = SegAsegurado::create([
+                'cedula' => $tercero->cedula,
+                'parentesco' => $request->parentesco,
+                'titular' => $request->titularasegurado,
+            ]);
+        }
+        
+        // Reactivado: estaba comentado (regresión, no algo desactivado a propósito — el
+        // formulario create.blade.php sigue pidiendo todos estos campos como obligatorios:
+        // selectPlanes, valorpagaraseguradora, etc.) y el código de abajo (auditoria/redirect)
+        // ya hacía referencia a $poliza como si existiera, así que también estaba roto.
+        // Columnas y modelos verificados contra el esquema real antes de reactivar.
+        $plan = SegPlan::find($request->selectPlanes);
+        $valorPrimaFinal = $plan->prima_aseguradora;
+        if ($request->extra_prima !== null && $request->extra_prima != 0) {
+            $valorPrimaFinal += ($plan->prima_aseguradora * $request->extra_prima) / 100;
+        }
+        $poliza = SegPoliza::create([
+            'seg_asegurado_id' => $asegurado->cedula,
+            'seg_convenio_id' => substr((string) $plan->seg_convenio_id, 4),
+            'active' => true,
+            'fecha_inicio' => Carbon::now()->toDateString(),
+            'seg_plan_id' => $request->selectPlanes,
+            'valor_asegurado' => $plan->valor,
+            'valor_prima' => $valorPrimaFinal,
+            'extra_prima' => $request->extra_prima,
+            'descuento' => $request->desval,
+            'descuentopor' => $request->despor,
+            'valorpagaraseguradora' => $request->valorpagaraseguradora,
+        ]);
+        if ($request->agregarbene) {
+            SegBeneficios::create([
+                'cedulaAsegurado' => $asegurado->cedula,
+                'poliza' => $poliza->id,
+                'porcentajeDescuento' => $request->despor,
+                'valorDescuento' => $request->desval,
+            ]);
         }
 
-        return redirect()->route('seguros.poliza.create')->with('error', 'Tercero no encontrado en la base de datos Siasoft.');
+        $this->auditoria('TERCERO CREADO ' . \App\Http\Controllers\AuditoriaController::refTercero($tercero->cedula));
+        $this->auditoria('ASEGURADO CREADO ' . \App\Http\Controllers\AuditoriaController::refTercero($asegurado->cedula));
+        $this->auditoria('POLIZA CREADA ID ' . $poliza->id);
+
+        return redirect()
+            ->route('seguros.poliza.show', ['poliza' => 1, 'id' => $tercero->cedula])
+            ->with('success', 'Se creó correctamente la póliza');
+    }
+
+    /** Siasoft (/api/Pastors): codigo 200 = encontrado, 404 = no está, 503 = no se pudo consultar. */
+    private function consultarSiasoft(string $cedula): array
+    {
+        // app(): ComaeTerController exige ExequialApiService en su constructor.
+        $r = app(ComaeTerController::class)->show($cedula);
+
+        return ['codigo' => $r->getStatusCode(), 'nombre' => $r->getStatusCode() === 200 ? ($r->getData(true)['name'] ?? null) : null];
+    }
+
+    /**
+     * Consulta rápida para el formulario de póliza: primero la Maestra de Terceros y, si no está
+     * ahí, Siasoft. siasoft: 'encontrado' | 'no_encontrado' | 'sin_conexion' | null (no se consultó).
+     */
+    public function terceroMaestra(string $cedula)
+    {
+        $t = MaeTerceros::where('cod_ter', $cedula)->first(['cod_ter', 'nom_ter', 'fec_nac', 'tel1', 'sexo']);
+        $siasoft = $t ? null : $this->consultarSiasoft($cedula);
+
+        return response()->json([
+            'existe'     => (bool) $t || $siasoft['codigo'] === 200,
+            'origen'     => $t ? 'maestra' : ($siasoft['codigo'] === 200 ? 'siasoft' : null),
+            'siasoft'    => $siasoft === null ? null : match ($siasoft['codigo']) { 200 => 'encontrado', 503 => 'sin_conexion', default => 'no_encontrado' },
+            'nombre'     => $t?->nom_ter ?? ($siasoft['nombre'] ?? null),
+            'fec_nac'    => $t?->fec_nac ? \Carbon\Carbon::parse($t->fec_nac)->format('Y-m-d') : null,
+            'telefono'   => $t?->tel1,
+            'en_seguros' => SegTercero::where('cedula', $cedula)->exists(),
+        ]);
     }
 
     /**
