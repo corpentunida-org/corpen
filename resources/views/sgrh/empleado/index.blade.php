@@ -8,6 +8,11 @@
         </div>
         <div class="col-md-6 text-md-end mt-3 mt-md-0">
             @can('sgrh.empleado.store')
+                @can('sgrh.empleado.update')
+                    <a href="{{ route('sgrh.empleado.importar') }}" class="btn btn-outline-primary px-4 me-2">
+                        <i class="bi bi-file-earmark-arrow-up"></i> Importar colaboradores
+                    </a>
+                @endcan
                 <a href="{{ route('sgrh.empleado.create') }}" class="btn btn-primary px-4">
                     <i class="bi bi-plus-circle"></i> Registrar colaborador
                 </a>

@@ -631,6 +631,16 @@
                 }
             });
         });
+
+        // Botón «Atrás/Adelante» del navegador: la página vuelve desde la caché (bfcache) tal
+        // como se dejó, con el overlay encendido por el clic o el envío que la hizo salir, y
+        // quedaba cargando para siempre. Al volver así, se reinicia el contador y se apaga.
+        window.addEventListener('pageshow', function (e) {
+            if (e.persisted) {
+                pendientes = 0;
+                overlay.classList.remove('active');
+            }
+        });
     })();
 </script>
 @stack('scripts')

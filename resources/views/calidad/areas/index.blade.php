@@ -12,6 +12,112 @@
         </div>
     </div>
 
+    {{-- Mapa de procesos: tipo de proceso → proceso → subproceso --}}
+    @php
+        // Filas que ocupa cada tipo / proceso en la tabla (un subproceso por fila).
+        $filasProceso = fn ($p) => max(1, $p->hijos->count());
+        $filasTipo = fn ($t) => max(1, $t->hijos->sum(fn ($p) => $filasProceso($p)));
+    @endphp
+    <div class="card mb-4" id="mapa-procesos">
+        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0">Mapa de procesos</h5>
+                <small class="text-muted">Tipos de proceso, procesos y subprocesos de la entidad.</small>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-light" data-bs-toggle="collapse" data-bs-target="#calMapaCuerpo" aria-expanded="true">
+                    <i class="bi bi-arrows-collapse"></i> Mostrar / ocultar
+                </button>
+                <button type="button" class="btn btn-sm btn-primary js-proc-nuevo" data-padre="" data-nivel="tipo de proceso" data-padre-nombre="">
+                    <i class="bi bi-plus-lg"></i> Tipo de proceso
+                </button>
+            </div>
+        </div>
+        <div class="collapse show" id="calMapaCuerpo">
+            <div class="table-responsive">
+                <table class="table table-bordered align-middle mb-0 cal-mapa">
+                    <thead>
+                        <tr>
+                            <th style="width: 30%">Tipo de proceso</th>
+                            <th style="width: 32%">Proceso</th>
+                            <th>Subproceso</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($procesos as $tipo)
+                            @php $primeraDelTipo = true; $grupo = $loop->index % 5; @endphp
+                            @foreach ($tipo->hijos->isEmpty() ? [null] : $tipo->hijos as $proc)
+                                @foreach ($proc && $proc->hijos->isNotEmpty() ? $proc->hijos : [null] as $sub)
+                                    <tr class="cal-grupo-{{ $grupo }} {{ $primeraDelTipo ? 'cal-grupo-inicio' : '' }}">
+                                        @if ($primeraDelTipo)
+                                            <td rowspan="{{ $filasTipo($tipo) }}" class="cal-tipo text-center">
+                                                @include('calidad.areas._proceso_celda', ['p' => $tipo, 'hijo' => 'proceso'])
+                                            </td>
+                                            @php $primeraDelTipo = false; @endphp
+                                        @endif
+                                        @if ($loop->first)
+                                            <td rowspan="{{ $proc ? $filasProceso($proc) : 1 }}">
+                                                @if ($proc)
+                                                    @include('calidad.areas._proceso_celda', ['p' => $proc, 'hijo' => 'subproceso'])
+                                                @else
+                                                    <span class="text-muted small">Sin procesos</span>
+                                                @endif
+                                            </td>
+                                        @endif
+                                        <td>
+                                            @if ($sub)
+                                                @include('calidad.areas._proceso_celda', ['p' => $sub, 'hijo' => null])
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            @endforeach
+                        @empty
+                            <tr><td colspan="3" class="text-center text-muted py-4">Aún no hay tipos de proceso. Agrega el primero.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    {{-- Modal: agregar / editar un elemento del mapa --}}
+    <div class="modal fade" id="calModalProceso" tabindex="-1" aria-labelledby="calModalProcesoTitulo" aria-hidden="true">
+        <div class="modal-dialog">
+            <form class="modal-content" method="POST" id="calFormProceso" action="{{ route('calidad.areas.procesos.store') }}">
+                @csrf
+                <input type="hidden" name="_method" id="calProcMetodo" value="POST">
+                <input type="hidden" name="padre_id" id="calProcPadre">
+                <input type="hidden" name="area" value="{{ $areaSel?->id }}">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="calModalProcesoTitulo">Agregar</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-2" id="calProcContexto"></p>
+                    <label class="form-label" for="calProcNombre">Nombre</label>
+                    <input type="text" name="nombre" id="calProcNombre" class="form-control text-uppercase" maxlength="150" required>
+                    <div class="form-check form-switch mt-3 d-none" id="calProcActivoBox">
+                        <input class="form-check-input" type="checkbox" name="activo" value="1" id="calProcActivo">
+                        <label class="form-check-label" for="calProcActivo">Activo</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" form="calFormProcesoEliminar" class="btn btn-outline-danger me-auto d-none" id="calProcEliminar">
+                        <i class="bi bi-trash"></i> Eliminar
+                    </button>
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <form method="POST" id="calFormProcesoEliminar" class="d-none"
+          onsubmit="return confirm('¿Eliminar este elemento del mapa de procesos? Si solo quieres dejar de usarlo, desactívalo.')">
+        @csrf @method('DELETE')
+        <input type="hidden" name="area" value="{{ $areaSel?->id }}">
+    </form>
+
     <div class="row g-3">
         {{-- Lista de áreas --}}
         <div class="col-lg-4">
@@ -20,7 +126,12 @@
                     @foreach ($areas as $a)
                         <a href="{{ route('calidad.areas.index', ['area' => $a->id]) }}"
                            class="list-group-item list-group-item-action d-flex justify-content-between align-items-center {{ $areaSel?->id === $a->id ? 'active' : '' }}">
-                            <span><strong>{{ $a->codigo ?: '—' }}</strong> · {{ $a->nombre }}</span>
+                            <span>
+                                <strong>{{ $a->codigo ?: '—' }}</strong> · {{ $a->nombre }}
+                                <small class="d-block {{ $areaSel?->id === $a->id ? 'text-white-50' : 'text-muted' }}" style="font-size: .72rem">
+                                    {{ $a->calidadProceso?->ruta ?? 'Sin proceso asignado' }}
+                                </small>
+                            </span>
                             <span class="badge rounded-pill {{ $areaSel?->id === $a->id ? 'bg-light text-dark' : 'bg-secondary-subtle text-secondary' }}">{{ $a->miembros_count }}</span>
                         </a>
                     @endforeach
@@ -43,6 +154,42 @@
                                 <button class="btn btn-sm btn-outline-primary">Guardar</button>
                             </form>
                         </div>
+
+                        {{-- Proceso del área: tipo → proceso (obligatorio) → subproceso (si aplica) --}}
+                        @php
+                            $cadenaArea = $areaSel->calidadProceso?->cadena() ?? [];
+                            $selTipo = $cadenaArea[0]->id ?? null;
+                            $selProc = $cadenaArea[1]->id ?? null;
+                            $selSub  = $cadenaArea[2]->id ?? null;
+                            // Para las listas: activos, más lo que el área ya tiene aunque esté inactivo.
+                            $opcionesMapa = $procesos->filter(fn ($t) => $t->activo || $t->id === $selTipo)->map(fn ($t) => [
+                                'id' => $t->id, 'nombre' => $t->nombre,
+                                'procesos' => $t->hijos->filter(fn ($p) => $p->activo || $p->id === $selProc)->map(fn ($p) => [
+                                    'id' => $p->id, 'nombre' => $p->nombre,
+                                    'subprocesos' => $p->hijos->filter(fn ($s) => $s->activo || $s->id === $selSub)
+                                        ->map(fn ($s) => ['id' => $s->id, 'nombre' => $s->nombre])->values(),
+                                ])->values(),
+                            ])->values();
+                        @endphp
+                        <form method="POST" action="{{ route('calidad.areas.proceso', $areaSel) }}" class="row g-2 align-items-end mt-2 pt-3 border-top" id="calFormProcesoArea">
+                            @csrf @method('PATCH')
+                            <div class="col-md-4">
+                                <label class="form-label small mb-1" for="calAreaTipo">Tipo de proceso</label>
+                                <select id="calAreaTipo" class="form-select form-select-sm"></select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small mb-1" for="calAreaProc">Proceso</label>
+                                <select name="proceso_id" id="calAreaProc" class="form-select form-select-sm"></select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small mb-1" for="calAreaSub">Subproceso <span class="text-muted">(si aplica)</span></label>
+                                <select name="subproceso_id" id="calAreaSub" class="form-select form-select-sm"></select>
+                            </div>
+                            <div class="col-md-1">
+                                <button class="btn btn-sm btn-outline-primary w-100" title="Guardar proceso del área"><i class="bi bi-check-lg"></i></button>
+                            </div>
+                        </form>
+                        <script type="application/json" id="calMapaOpciones">{!! json_encode(['mapa' => $opcionesMapa, 'tipo' => $selTipo, 'proceso' => $selProc, 'sub' => $selSub], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}</script>
                     </div>
                 </div>
 
@@ -136,8 +283,122 @@
 
     @include('calidad.partials.mensajes')
 
+    @push('style')
+        <style>
+            /* Mapa de procesos: cada tipo de proceso es un bloque con su color */
+            .cal-mapa { border-collapse: separate; border-spacing: 0; }
+            .cal-mapa thead th { background: #8fd0ec; color: #0f172a; text-transform: uppercase; font-size: .78rem; padding: .55rem .9rem !important; }
+            .cal-mapa td { font-size: .85rem; padding: .4rem .9rem !important; vertical-align: middle; border-color: #e2e8f0; }
+            .cal-mapa tbody tr.cal-grupo-inicio > td { border-top: 3px solid var(--g-borde); }
+            .cal-mapa tbody tr > td:not(.cal-tipo) { background: var(--g-tinte); }
+            .cal-mapa td.cal-tipo { background: var(--g-fondo); color: var(--g-texto); border-left: 6px solid var(--g-borde); font-size: .9rem; letter-spacing: .02em; }
+            .cal-mapa td.cal-tipo .fw-semibold { font-weight: 700 !important; }
+            .cal-mapa tr > td:last-child { border-right: 6px solid var(--g-borde); }
+            .cal-grupo-0 { --g-borde: #2563eb; --g-fondo: #dbeafe; --g-tinte: #f5f9ff; --g-texto: #1e3a8a; } /* azul */
+            .cal-grupo-1 { --g-borde: #16a34a; --g-fondo: #dcfce7; --g-tinte: #f6fdf8; --g-texto: #14532d; } /* verde */
+            .cal-grupo-2 { --g-borde: #d97706; --g-fondo: #fef3c7; --g-tinte: #fffcf3; --g-texto: #78350f; } /* ámbar */
+            .cal-grupo-3 { --g-borde: #7c3aed; --g-fondo: #ede9fe; --g-tinte: #faf8ff; --g-texto: #4c1d95; } /* violeta */
+            .cal-grupo-4 { --g-borde: #db2777; --g-fondo: #fce7f3; --g-tinte: #fff7fb; --g-texto: #831843; } /* rosa */
+            .cal-mapa .cal-proc-acciones { display: inline-flex; align-items: center; gap: .1rem; opacity: .35; transition: opacity .15s; }
+            .cal-mapa td:hover .cal-proc-acciones { opacity: 1; }
+        </style>
+    @endpush
+
     @push('scripts')
         <script>
+            // Mapa de procesos: un solo modal para agregar (en el nivel de abajo) y editar.
+            (function () {
+                const modalEl = document.getElementById('calModalProceso');
+                if (!modalEl) return;
+                const form = document.getElementById('calFormProceso');
+                const metodo = document.getElementById('calProcMetodo');
+                const padre = document.getElementById('calProcPadre');
+                const titulo = document.getElementById('calModalProcesoTitulo');
+                const contexto = document.getElementById('calProcContexto');
+                const nombre = document.getElementById('calProcNombre');
+                const activoBox = document.getElementById('calProcActivoBox');
+                const activo = document.getElementById('calProcActivo');
+                const btnEliminar = document.getElementById('calProcEliminar');
+                const formEliminar = document.getElementById('calFormProcesoEliminar');
+                const urlStore = @json(route('calidad.areas.procesos.store'));
+                const urlItem = @json(route('calidad.areas.procesos.update', '__ID__'));
+                const mostrar = () => bootstrap.Modal.getOrCreateInstance(modalEl).show();
+
+                document.querySelectorAll('.js-proc-nuevo').forEach(function (b) {
+                    b.addEventListener('click', function () {
+                        form.action = urlStore;
+                        metodo.value = 'POST';
+                        padre.value = b.dataset.padre;
+                        titulo.textContent = 'Agregar ' + b.dataset.nivel;
+                        contexto.textContent = b.dataset.padreNombre ? 'Dentro de: ' + b.dataset.padreNombre : '';
+                        nombre.value = '';
+                        activoBox.classList.add('d-none');
+                        btnEliminar.classList.add('d-none');
+                        mostrar();
+                    });
+                });
+
+                document.querySelectorAll('.js-proc-editar').forEach(function (b) {
+                    b.addEventListener('click', function () {
+                        const url = urlItem.replace('__ID__', b.dataset.id);
+                        form.action = url;
+                        formEliminar.action = url;
+                        metodo.value = 'PATCH';
+                        padre.value = '';
+                        titulo.textContent = 'Editar ' + b.dataset.nivel;
+                        contexto.textContent = '';
+                        nombre.value = b.dataset.nombre;
+                        activo.checked = b.dataset.activo === '1';
+                        activoBox.classList.remove('d-none');
+                        // Solo se elimina lo que no tiene elementos debajo; lo demás se desactiva.
+                        btnEliminar.classList.toggle('d-none', b.dataset.hijos !== '0');
+                        mostrar();
+                    });
+                });
+
+                modalEl.addEventListener('shown.bs.modal', () => nombre.focus());
+            })();
+
+            // Proceso del área: listas en cascada tipo → proceso → subproceso.
+            (function () {
+                const datos = document.getElementById('calMapaOpciones');
+                if (!datos) return;
+                const { mapa, tipo, proceso, sub } = JSON.parse(datos.textContent);
+                const selTipo = document.getElementById('calAreaTipo');
+                const selProc = document.getElementById('calAreaProc');
+                const selSub = document.getElementById('calAreaSub');
+
+                const llenar = (sel, items, vacio, elegido) => {
+                    sel.innerHTML = '';
+                    sel.add(new Option(vacio, ''));
+                    items.forEach(i => sel.add(new Option(i.nombre, i.id, false, i.id === elegido)));
+                    sel.disabled = items.length === 0;
+                };
+                const tipoActual = () => mapa.find(t => t.id === Number(selTipo.value));
+                const procActual = () => (tipoActual()?.procesos ?? []).find(p => p.id === Number(selProc.value));
+
+                const alCambiarProc = (elegido) => {
+                    const subs = procActual()?.subprocesos ?? [];
+                    llenar(selSub, subs, subs.length ? '— Ninguno —' : 'No tiene subprocesos', elegido);
+                };
+                const alCambiarTipo = (elegidoProc, elegidoSub) => {
+                    llenar(selProc, tipoActual()?.procesos ?? [], selTipo.value ? '— Elige el proceso —' : '— Elige primero el tipo —', elegidoProc);
+                    alCambiarProc(elegidoSub);
+                };
+
+                llenar(selTipo, mapa, '— Sin proceso —', tipo);
+                alCambiarTipo(proceso, sub);
+                selTipo.addEventListener('change', () => alCambiarTipo(null, null));
+                selProc.addEventListener('change', () => alCambiarProc(null));
+
+                document.getElementById('calFormProcesoArea').addEventListener('submit', function (e) {
+                    if (selTipo.value && !selProc.value) {
+                        e.preventDefault();
+                        toastr.error('Elige el proceso del área (o deja el tipo en «Sin proceso» para quitarlo).');
+                    }
+                });
+            })();
+
             (function () {
                 const input = document.getElementById('calBuscarUsuario');
                 if (!input) return;

@@ -25,7 +25,7 @@ class AccesoRutasTest extends CalidadTestCase
         $user = $this->usuario(areas: [[$this->sis, AreaUsuario::EDITOR]]);
 
         $this->actingAs($user)->get(route('calidad.inicio'))
-            ->assertOk()->assertSee('Gestión documental')->assertSee($this->sis->nombre);
+            ->assertOk()->assertSee('Información Documentada')->assertSee($this->sis->nombre);
         $this->actingAs($user)->get(route('calidad.areas.index'))->assertForbidden();
         $this->actingAs($user)->getJson(route('calidad.areas.buscar-usuarios', ['q' => 'ab']))->assertForbidden();
         $this->actingAs($user)->post(route('calidad.areas.miembros.store'), [])->assertForbidden();

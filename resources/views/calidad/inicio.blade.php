@@ -2,7 +2,7 @@
 
     <div class="row mb-4 align-items-end">
         <div class="col-md-8">
-            <h2 class="fw-bold text-dark mb-1">Calidad · Gestión documental</h2>
+            <h2 class="fw-bold text-dark mb-1">Calidad · Información Documentada</h2>
             <p class="text-muted mb-0">Documentos organizados por carpetas y protegidos por área.</p>
         </div>
         @if ($puedeAreas)

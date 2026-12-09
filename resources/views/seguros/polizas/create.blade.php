@@ -24,18 +24,49 @@
                         <div class="row">
                             <div class="col-lg-4 mb-4">
                                 <label class="form-label">Cédula<span class="text-danger">*</span></label>
-                                <input type="number" class="form-control" name="tercedula" required>
+                                <input type="number" class="form-control" name="tercedula" value="{{ old('tercedula') }}" required>
                             </div>
                             <div class="col-lg-8 mb-4">
                                 <label class="form-label">Nombre<span class="text-danger">*</span></label>
-                                <input type="text" class="form-control text-uppercase" name="ternombre" required>
+                                <input type="text" class="form-control text-uppercase" name="ternombre" value="{{ old('ternombre') }}" required>
                             </div>
                         </div>
+
+                        {{-- Aviso: la cédula no está en la Maestra de Terceros → opción de agregarla --}}
+                        <div class="alert alert-danger mb-4 {{ session('tercero_inexistente') || old('agregar_tercero') ? '' : 'd-none' }}" id="avisoTerceroInexistente">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                <div>
+                                    <i class="bi bi-person-x"></i> <strong>Tercero inexistente:</strong>
+                                    la cédula <strong id="cedulaInexistente">{{ old('tercedula') }}</strong> no está en la Maestra de Terceros
+                                    <span id="detalleSiasoft">{{ str_contains((string) session('error'), 'no se pudo consultar Siasoft') ? 'y no se pudo consultar Siasoft (avisa a Sistemas)' : 'ni como pastor o músico en Siasoft' }}</span>.
+                                    ¿Deseas agregarlo?
+                                </div>
+                                <button type="button" class="btn btn-sm btn-primary" id="btnAgregarTercero">
+                                    <i class="bi bi-person-plus"></i> Sí, agregarlo
+                                </button>
+                            </div>
+                            <div class="mt-3 {{ old('agregar_tercero') ? '' : 'd-none' }}" id="panelAgregarTercero">
+                                <input type="hidden" name="agregar_tercero" id="agregarTercero" value="{{ old('agregar_tercero') ? 1 : 0 }}">
+                                <div class="small mb-2 text-dark">Se agregará a la Maestra de Terceros con estos nombres y con la fecha de nacimiento, género, teléfono y distrito de abajo. Revisa que el orden sea correcto.</div>
+                                <div class="row g-2">
+                                    <div class="col-md-3"><label class="form-label small mb-1">Primer nombre<span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm text-uppercase" name="ter_nom1" value="{{ old('ter_nom1') }}"></div>
+                                    <div class="col-md-3"><label class="form-label small mb-1">Segundo nombre</label>
+                                        <input type="text" class="form-control form-control-sm text-uppercase" name="ter_nom2" value="{{ old('ter_nom2') }}"></div>
+                                    <div class="col-md-3"><label class="form-label small mb-1">Primer apellido<span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm text-uppercase" name="ter_apl1" value="{{ old('ter_apl1') }}"></div>
+                                    <div class="col-md-3"><label class="form-label small mb-1">Segundo apellido</label>
+                                        <input type="text" class="form-control form-control-sm text-uppercase" name="ter_apl2" value="{{ old('ter_apl2') }}"></div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-link px-0 mt-1" id="btnCancelarAgregar">No agregarlo</button>
+                            </div>
+                        </div>
+                        <div class="alert alert-success py-2 small mb-4 d-none" id="avisoTerceroExiste"></div>
                         <div class="row">
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Fecha Nacimiento<span class="text-danger">*</span></label>
                                 <input type="date" class="form-control" name="fechaNacimiento" id="fechaNacimiento"
-                                    required>
+                                    value="{{ old('fechaNacimiento') }}" required>
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Género<span class="text-danger">*</span></label>
@@ -46,11 +77,11 @@
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Teléfono<span class="text-danger">*</span></label>
-                                <input type="number" class="form-control" name="tertelefono">
+                                <input type="number" class="form-control" name="tertelefono" value="{{ old('tertelefono') }}">
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Distrito<span class="text-danger">*</span></label>
-                                <input type="text" class="form-control" name="terdistrito">
+                                <input type="text" class="form-control" name="terdistrito" value="{{ old('terdistrito') }}">
                             </div>
                         </div>
                         <div class="mb-3 d-flex align-items-center justify-content-between">
@@ -254,6 +285,55 @@
                     $('#edad').val('');
                 }
             });
+
+            // ---- Tercero: ¿está en la Maestra de Terceros? ----
+            const $aviso = $('#avisoTerceroInexistente'), $panel = $('#panelAgregarTercero'), $ok = $('#avisoTerceroExiste');
+            function activarAgregar(si) {
+                $('#agregarTercero').val(si ? 1 : 0);
+                $panel.toggleClass('d-none', !si);
+                $('#btnAgregarTercero').toggleClass('d-none', si);
+                $('[name="ter_nom1"], [name="ter_apl1"]').prop('required', si);
+            }
+            // «NOMBRE1 NOMBRE2 APELLIDO1 APELLIDO2» → campos separados (el usuario puede corregir)
+            function repartirNombre() {
+                const p = ($('[name="ternombre"]').val() || '').trim().toUpperCase().split(/\s+/).filter(Boolean);
+                if (!p.length || $('[name="ter_nom1"]').val() || $('[name="ter_apl1"]').val()) return;
+                const r = p.length >= 4 ? [p[0], p[1], p[2], p.slice(3).join(' ')]
+                        : p.length === 3 ? [p[0], '', p[1], p[2]]
+                        : [p[0], '', p[1] || '', ''];
+                ['ter_nom1', 'ter_nom2', 'ter_apl1', 'ter_apl2'].forEach((n, i) => $(`[name="${n}"]`).val(r[i]));
+            }
+            $('#btnAgregarTercero').on('click', function () { repartirNombre(); activarAgregar(true); });
+            $('#btnCancelarAgregar').on('click', function () { activarAgregar(false); });
+            activarAgregar($('#agregarTercero').val() === '1');
+
+            $('[name="tercedula"]').on('change', function () {
+                const ced = (this.value || '').trim();
+                $aviso.addClass('d-none'); $ok.addClass('d-none');
+                if (!ced) return;
+                $.getJSON("{{ route('seguros.poliza.tercero', ['cedula' => '__CED__']) }}".replace('__CED__', encodeURIComponent(ced)), function (t) {
+                    if (t.en_seguros) {
+                        $ok.removeClass('alert-success').addClass('alert-warning').text('Esta cédula ya está registrada en Seguros; no se puede crear otra póliza con ella.').removeClass('d-none');
+                        activarAgregar(false);
+                    } else if (t.existe) {
+                        $ok.removeClass('alert-warning').addClass('alert-success')
+                            .text('Tercero encontrado en ' + (t.origen === 'siasoft' ? 'Siasoft' : 'la Maestra de Terceros') + ': ' + t.nombre).removeClass('d-none');
+                        activarAgregar(false);
+                        if (!$('[name="ternombre"]').val() && t.nombre) $('[name="ternombre"]').val(t.nombre);
+                        if (!$('[name="tertelefono"]').val() && t.telefono) $('[name="tertelefono"]').val(t.telefono);
+                        if (!$('#fechaNacimiento').val() && t.fec_nac) $('#fechaNacimiento').val(t.fec_nac).trigger('change');
+                    } else {
+                        $('#cedulaInexistente').text(ced);
+                        $('#detalleSiasoft').text(t.siasoft === 'sin_conexion' ? 'y no se pudo consultar Siasoft (avisa a Sistemas)' : 'ni como pastor o músico en Siasoft');
+                        $aviso.removeClass('d-none');
+                    }
+                });
+            });
+
+            // Si el formulario volvió con datos (tras un error), recalcula edad y planes.
+            if ($('#fechaNacimiento').val()) {
+                $('#fechaNacimiento').trigger('change');
+            }
 
             $('#formAddPoliza').submit(function (event) {
                 var form = this;
