@@ -1098,6 +1098,11 @@ Route::prefix('maestras')
             ->group(function () {
                 Route::get('/', [ComaeTerImportController::class, 'index'])->name('index');
                 Route::get('plantilla', [ComaeTerImportController::class, 'plantilla'])->name('plantilla');
+                Route::get('plantilla-importacion', [ComaeTerImportController::class, 'plantillaImportacion'])->name('plantilla-importacion');
+                Route::get('plantilla-estados', [ComaeTerImportController::class, 'plantillaEstados'])->name('plantilla-estados');
+                Route::post('analizar-estados', [ComaeTerImportController::class, 'analizarEstados'])->name('analizar-estados');
+                Route::post('confirmar-estados', [ComaeTerImportController::class, 'confirmarEstados'])->name('confirmar-estados');
+                Route::post('cancelar-estados', [ComaeTerImportController::class, 'cancelarEstados'])->name('cancelar-estados');
                 Route::post('analizar', [ComaeTerImportController::class, 'analizar'])->name('analizar');
                 Route::post('confirmar', [ComaeTerImportController::class, 'confirmar'])->name('confirmar');
             });
@@ -1116,6 +1121,7 @@ Route::prefix('maestras')
             ->middleware('candirect:maestras.congregaciones.importar')
             ->group(function () {
                 Route::get('/', [CongregacionImportController::class, 'index'])->name('index');
+                Route::get('plantilla', [CongregacionImportController::class, 'plantilla'])->name('plantilla');
                 Route::post('analizar', [CongregacionImportController::class, 'analizar'])->name('analizar');
                 Route::post('confirmar', [CongregacionImportController::class, 'confirmar'])->name('confirmar');
             });
@@ -1936,7 +1942,7 @@ Route::middleware(['auth'])
     ->name('asociados.')
     ->group(function () {
 
-        // 0. DASHBOARD E INDICADORES
+        // 0. DASHBOARD E INDICADORES (Vista y filtrado AJAX de KPIs/Gráficos)
         Route::get('tablero', [MaeAsociadoController::class, 'dashboard'])
             ->name('dashboard');
 

@@ -149,6 +149,14 @@ class MaeTercerosController extends Controller
     {
         $search = $request->input('search');
 
+        $conteosEstado = MaeTerceros::query()
+            ->selectRaw('SUM(CASE WHEN estado = 1 OR estado = ? THEN 1 ELSE 0 END) as activos', ['A'])
+            ->selectRaw('SUM(CASE WHEN estado = 1 OR estado = ? THEN 0 ELSE 1 END) as inactivos', ['A'])
+            ->first();
+
+        $activosTotal = (int) ($conteosEstado->activos ?? 0);
+        $inactivosTotal = (int) ($conteosEstado->inactivos ?? 0);
+
         $terceros = MaeTerceros::query()
             ->with(['congregacion', 'maeTipos', 'distrito']) // Cargar relaciones para evitar N+1
             ->when($search, function ($query, $search) {
@@ -161,7 +169,12 @@ class MaeTercerosController extends Controller
             ->orderBy('cod_ter', 'desc')
             ->paginate(10);
 
-        return view('maestras.terceros.index', compact('terceros', 'search'));
+        return view('maestras.terceros.index', compact(
+            'terceros',
+            'search',
+            'activosTotal',
+            'inactivosTotal'
+        ));
     }
 
     /**

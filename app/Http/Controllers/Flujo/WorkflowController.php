@@ -15,6 +15,7 @@ use App\Models\Flujo\TaskComment;
 use App\Models\Flujo\TaskHistory;
 use Illuminate\Support\Str;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Facades\Auth;
 
 class WorkflowController extends Controller
 {
@@ -268,7 +269,7 @@ class WorkflowController extends Controller
             $data['configuracion'] = $configuracion;
             $data['activo'] = $request->has('activo');
             $data['es_plantilla'] = $request->has('es_plantilla');
-            $data['modificado_por'] = auth()->id();
+            $data['modificado_por'] = Auth::id();
 
             $workflow->update($data);
             DB::commit();

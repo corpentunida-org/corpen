@@ -14,6 +14,7 @@ RUN apt-get update -y && apt-get install -y \
   libpng-dev \
   libfreetype6-dev \
   libzip-dev \
+  libicu-dev \
   zlib1g-dev \
   tesseract-ocr \
   tesseract-ocr-spa \
@@ -23,7 +24,7 @@ RUN apt-get update -y && apt-get install -y \
 
 # Instalar extensiones de PHP
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
-  && docker-php-ext-install gd zip pdo pdo_mysql
+  && docker-php-ext-install gd zip pdo pdo_mysql intl
 RUN docker-php-ext-install bcmath
 RUN a2enmod rewrite
 
