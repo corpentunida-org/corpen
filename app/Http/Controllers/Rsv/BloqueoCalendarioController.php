@@ -21,11 +21,9 @@ use Carbon\Carbon;
 
 class BloqueoCalendarioController extends Controller
 {
-    /**
-     * Estados de reserva que BLOQUEAN el calendario.
-     * Ajusta los nombres a los que tengas en tu tabla rsv_status.
-     */
-    private const ESTATUS_QUE_BLOQUEAN = ['Pendiente', 'Confirmada', 'Pagada', 'En Curso'];
+    // Qué estados ocupan fechas: regla única en Status::idsQueLiberanFechas() (columna
+    // rsv_statuses.libera_fechas). Antes había aquí una lista fija de nombres que no
+    // reconocía «Hospedado / En Curso».
 
     /**
      * Display a listing of the resource.
@@ -260,7 +258,7 @@ class BloqueoCalendarioController extends Controller
      * popup necesita (tipo, motivo, código, titular, estado), consistente con
      * las mismas reglas de negocio de checkOverlap():
      *   - Bloqueos del inmueble (excluyendo el propio si viene ?exclude=).
-     *   - Reservas activas (solo estados de ESTATUS_QUE_BLOQUEAN).
+     *   - Reservas activas (estados que no liberan fechas).
      */
     public function fechasOcupadas(Request $request, int $inmueble): JsonResponse
     {
@@ -289,12 +287,12 @@ class BloqueoCalendarioController extends Controller
                 });
 
             // ─── 2) RESERVAS ACTIVAS (con titular y código) ───
-            $statusIdsBloqueantes = Status::whereIn('name', self::ESTATUS_QUE_BLOQUEAN)->pluck('id');
+            // Regla única: ocupan las reservas cuyo estado no libera fechas.
+            $idsLiberan = Status::idsQueLiberanFechas();
 
-            if ($statusIdsBloqueantes->isNotEmpty()) {
                 Reserva::with(['user:id,name,nid,email', 'status:id,name'])
                     ->where('id_rsv_catalogo_inmueble', $inmueble)
-                    ->whereIn('id_rsv_statuses', $statusIdsBloqueantes)
+                    ->when($idsLiberan, fn ($q) => $q->whereNotIn('id_rsv_statuses', $idsLiberan))
                     ->get(['id', 'id_rsv_catalogo_inmueble', 'fecha_inicio', 'fecha_fin', 'codigo_reserva', 'id_rsv_statuses'])
                     ->each(function ($r) use (&$ocupadas) {
                         $ocupadas[] = [
@@ -311,7 +309,6 @@ class BloqueoCalendarioController extends Controller
                             'estado'  => $r->status->name ?? 'Pendiente',
                         ];
                     });
-            }
 
             return response()->json([
                 'success'  => true,
@@ -366,14 +363,10 @@ class BloqueoCalendarioController extends Controller
      */
     private function checkReservaOverlap(int $inmuebleId, string $inicio, string $fin): bool
     {
-        $statusIdsBloqueantes = Status::whereIn('name', self::ESTATUS_QUE_BLOQUEAN)->pluck('id');
-
-        if ($statusIdsBloqueantes->isEmpty()) {
-            return false;
-        }
+        $idsLiberan = Status::idsQueLiberanFechas();
 
         return Reserva::where('id_rsv_catalogo_inmueble', $inmuebleId)
-            ->whereIn('id_rsv_statuses', $statusIdsBloqueantes)
+            ->when($idsLiberan, fn ($q) => $q->whereNotIn('id_rsv_statuses', $idsLiberan))
             ->where(function ($q) use ($inicio, $fin) {
                 $q->whereBetween('fecha_inicio', [$inicio, $fin])
                   ->orWhereBetween('fecha_fin', [$inicio, $fin])

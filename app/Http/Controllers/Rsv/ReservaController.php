@@ -160,44 +160,36 @@ class ReservaController extends Controller
        HistorialEstado DENTRO de la misma transacción (si el historial
        falla, la reserva NO se guarda). Sin tabla dedicada. */
     private const CODIGO_POLITICA_LIMITE_ANUAL = 'LIMITE_ANUAL_ASOCIADO';
+    private const CODIGO_POLITICA_VENTANA_1_ANIO = 'VENTANA_RESERVA_1_ANIO';
     private const MOTIVO_EXC_MIN               = 10;
     private const MOTIVO_EXC_MAX               = 1000;
 
+    /** Estados cuyas reservas no ocupan fechas: regla única en Status::idsQueLiberanFechas(). */
     private function getEstadosNoBloqueantesIds(): array
     {
-        try {
-            if (!class_exists(Status::class)) {
-                return [];
-            }
-            return Status::where(function ($q) {
-                $q->whereRaw('LOWER(name) LIKE ?', ['%cancela%'])
-                  ->orWhereRaw('LOWER(name) LIKE ?', ['%rechaz%'])
-                  ->orWhereRaw('LOWER(name) LIKE ?', ['%anulad%']);
-            })->pluck('id')->toArray();
-        } catch (\Throwable $e) {
-            Log::warning('getEstadosNoBloqueantesIds: ' . $e->getMessage());
-            return [];
-        }
+        return Status::idsQueLiberanFechas();
     }
 
     /**
-     * Estados que NO cuentan para el límite "Rsv. Máx/Año": los no bloqueantes (Cancelada/
-     * Rechazada/Anulada) + "Re asignada". Re asignada = el administrador, por fuerza mayor, pasó
-     * la reserva a otro asociado: sigue ocupando las fechas (no está en getEstadosNoBloqueantesIds),
-     * pero no consume el cupo anual del asociado.
+     * Estados que NO cuentan para el límite "Rsv. Máx/Año": Cancelada/Rechazada/Anulada +
+     * "Re asignada" (el administrador, por fuerza mayor, pasó la reserva a otro asociado: la
+     * original libera las fechas y la nueva, enlazada con id_rsv_reserva_origen, las ocupa).
+     * Regla propia, distinta de la de fechas: una "Incumplida" libera fechas pero SÍ consume el
+     * cupo anual del asociado (no llegó sin avisar).
      */
     private function getEstadosExcluidosLimiteIds(): array
     {
-        $ids = $this->getEstadosNoBloqueantesIds();
         try {
-            if (class_exists(Status::class)) {
-                $ids = array_merge($ids, Status::whereRaw("REPLACE(LOWER(name), ' ', '') LIKE ?", ['%reasignad%'])
-                    ->pluck('id')->toArray());
-            }
+            return Status::where(function ($q) {
+                $q->whereRaw('LOWER(name) LIKE ?', ['%cancela%'])
+                  ->orWhereRaw('LOWER(name) LIKE ?', ['%rechaz%'])
+                  ->orWhereRaw('LOWER(name) LIKE ?', ['%anulad%'])
+                  ->orWhereRaw("REPLACE(LOWER(name), ' ', '') LIKE ?", ['%reasignad%']);
+            })->pluck('id')->map(fn ($id) => (int) $id)->all();
         } catch (\Throwable $e) {
             Log::warning('getEstadosExcluidosLimiteIds: ' . $e->getMessage());
+            return [];
         }
-        return array_values(array_unique($ids));
     }
 
     /* ═══════════════════════════════════════════════════════════════════════
@@ -745,6 +737,20 @@ class ReservaController extends Controller
             $cambiaUsuario = array_key_exists('id_user', $validatedData)
                 && (int) $validatedData['id_user'] !== (int) $reserva->id_user;
 
+            // Reactivar sin cambiar fechas (de un estado que libera fechas a uno que ocupa):
+            // validar que nadie haya tomado ese rango mientras estuvo liberada.
+            if (!$cambiaFechas && isset($validatedData['id_rsv_statuses'])
+                && Status::liberaFechas($reserva->id_rsv_statuses)
+                && !Status::liberaFechas($validatedData['id_rsv_statuses'])
+                && ($choque = $this->reservaQueSolapa($reserva))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No se puede reactivar: mientras estuvo liberada, la reserva '
+                        . ($choque->codigo_reserva ?: '#' . $choque->id)
+                        . ' ocupó esas fechas (o su día de alistamiento).',
+                ], 422);
+            }
+
             // 🆕 v31 · inicialización fuera del if (evita variables no definidas
             // cuando el form no cambia fechas ni titular)
             $motivoExcepcion = null;
@@ -881,6 +887,101 @@ class ReservaController extends Controller
         }
     }
 
+    /**
+     * Otra reserva del mismo inmueble que ocupa (estado que no libera fechas) el rango de
+     * $reserva, incluido el día de alistamiento. Misma condición que store/update.
+     */
+    private function reservaQueSolapa(Reserva $reserva): ?Reserva
+    {
+        if (!$reserva->fecha_inicio || !$reserva->fecha_fin) {
+            return null;
+        }
+        $libres = $this->getEstadosNoBloqueantesIds();
+        $fi = $reserva->getRawOriginal('fecha_inicio');
+        $ff = $reserva->getRawOriginal('fecha_fin');
+
+        return Reserva::where('id_rsv_catalogo_inmueble', $reserva->id_rsv_catalogo_inmueble)
+            ->where('id', '!=', $reserva->id)
+            ->whereNotNull('fecha_inicio')
+            ->whereNotNull('fecha_fin')
+            ->where('fecha_inicio', '<', $ff)
+            ->whereRaw('DATE_ADD(fecha_fin, INTERVAL 1 DAY) > ?', [$fi])
+            ->when($libres, fn ($q) => $q->whereNotIn('id_rsv_statuses', $libres))
+            ->orderBy('fecha_inicio')
+            ->first();
+    }
+
+    /**
+     * Trazabilidad de la reasignación: enlaza la reserva original (en estado "Re asignada") con
+     * la reserva nueva del otro titular (rsv_reservas.id_rsv_reserva_origen) y deja constancia en
+     * el historial de AMBAS. No cambia estados ni fechas.
+     * POST rsv.reservas.reasignacion · body: codigo (código o id de la reserva nueva)
+     */
+    public function vincularReasignacion(Request $request, string $id): JsonResponse
+    {
+        $data = $request->validate(['codigo' => 'required|string|max:60'], [
+            'codigo.required' => 'Escribe el código de la reserva nueva (la del otro titular).',
+        ]);
+        $falla = fn (string $m) => response()->json(['success' => false, 'message' => $m], 422);
+
+        $original = Reserva::with(['status', 'user'])->find($id);
+        if (!$original) {
+            return response()->json(['success' => false, 'message' => 'La reserva original no existe.'], 404);
+        }
+        $nombreEstado = str_replace(' ', '', mb_strtolower((string) optional($original->status)->name));
+        if (!str_contains($nombreEstado, 'reasignad')) {
+            return $falla('Primero pasa esta reserva al estado «Re asignada».');
+        }
+
+        $codigo = ltrim(trim($data['codigo']), '#');
+        $nueva = Reserva::with('user')->where('codigo_reserva', $codigo)->first()
+            ?? (ctype_digit($codigo) ? Reserva::with('user')->find((int) $codigo) : null);
+        if (!$nueva) {
+            return $falla('No se encontró la reserva «' . $codigo . '».');
+        }
+        if ($nueva->id === $original->id || (int) $original->id_rsv_reserva_origen === (int) $nueva->id) {
+            return $falla('La reserva nueva debe ser otra distinta a la original.');
+        }
+        if ((int) $nueva->id_user === (int) $original->id_user) {
+            return $falla('La reserva nueva es del mismo titular: la reasignación debe ser a otro asociado.');
+        }
+        if ($nueva->id_rsv_reserva_origen && (int) $nueva->id_rsv_reserva_origen !== (int) $original->id) {
+            return $falla('Esa reserva ya está vinculada a otra reasignación.');
+        }
+        if ((int) $nueva->id_rsv_reserva_origen === (int) $original->id) {
+            return response()->json(['success' => true, 'message' => 'Ya estaban vinculadas.'], 200);
+        }
+
+        $cod = fn (Reserva $r) => $r->codigo_reserva ?: ('#' . $r->id);
+        $quien = optional(Auth::user())->name ?? 'sistema';
+
+        DB::transaction(function () use ($original, $nueva, $cod, $quien) {
+            $nueva->update(['id_rsv_reserva_origen' => $original->id]);
+
+            HistorialEstado::create([
+                'id_rsv_reservas'          => $original->id,
+                'id_rsv_statuses_anterior' => $original->id_rsv_statuses,
+                'id_rsv_statuses_nuevo'    => $original->id_rsv_statuses,
+                'id_user'                  => Auth::id() ?? $original->id_user,
+                'comentario'               => 'Reasignación vinculada: pasa a la reserva ' . $cod($nueva)
+                    . ' (titular ' . (optional($nueva->user)->name ?? 'N/D') . '). Registrado por ' . $quien . '.',
+            ]);
+            HistorialEstado::create([
+                'id_rsv_reservas'          => $nueva->id,
+                'id_rsv_statuses_anterior' => $nueva->id_rsv_statuses,
+                'id_rsv_statuses_nuevo'    => $nueva->id_rsv_statuses,
+                'id_user'                  => Auth::id() ?? $nueva->id_user,
+                'comentario'               => 'Viene de la reasignación de la reserva ' . $cod($original)
+                    . ' (titular ' . (optional($original->user)->name ?? 'N/D') . '). Registrado por ' . $quien . '.',
+            ]);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Reasignación vinculada: ' . $cod($original) . ' → ' . $cod($nueva) . '.',
+        ], 200);
+    }
+
     public function cambiarEstado(Request $request, string $id): JsonResponse
     {
         try {
@@ -907,11 +1008,25 @@ class ReservaController extends Controller
                 return \App\Services\Rsv\RsvAcceso::denegado('No tienes permiso para cancelar reservas.');
             }
 
-            if ($estadoAnterior === $nuevoEstado) {
+            if ((int) $estadoAnterior === (int) $nuevoEstado) {
                 return response()->json([
                     'success' => false,
                     'message' => 'La reserva ya se encuentra en el estado indicado.',
                 ], 422);
+            }
+
+            // Reactivar (de un estado que libera fechas a uno que ocupa): mientras estuvo
+            // cancelada/incumplida/re asignada otra reserva pudo tomar esas fechas.
+            if (Status::liberaFechas($estadoAnterior) && !Status::liberaFechas($nuevoEstado)) {
+                $choque = $this->reservaQueSolapa($reserva);
+                if ($choque) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'No se puede reactivar: mientras estuvo liberada, la reserva '
+                            . ($choque->codigo_reserva ?: '#' . $choque->id)
+                            . ' ocupó esas fechas (o su día de alistamiento).',
+                    ], 422);
+                }
             }
 
             DB::transaction(function () use ($reserva, $estadoAnterior, $nuevoEstado, $validatedData) {
@@ -1108,6 +1223,33 @@ class ReservaController extends Controller
             $ff = \Illuminate\Support\Carbon::parse($data['fecha_fin'])->startOfDay();
             $noches = (int) $fi->diffInDays($ff);
 
+            // VENTANA DE RESERVA: la llegada puede ser como máximo 1 año después de hoy
+            // (misma regla del módulo anterior, ResReservaController; el calendario la aplica igual).
+            // Excepción: quien tiene el permiso de crear reservas a otro asociado puede pasarse;
+            // queda auditado en el historial de la reserva (quién/cuándo en la fila, detalle en el comentario).
+            $limiteLlegada = \Illuminate\Support\Carbon::today()->addYear();
+            $auditoriaVentana = '';
+            if ($fi->gt($limiteLlegada)) {
+                if (!\App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::RESERVAS_CREAR_OTRO)) {
+                    return response()->json([
+                        'ok'      => false,
+                        'success' => false,
+                        'message' => 'Solo se puede reservar con llegada hasta el ' . $limiteLlegada->format('d/m/Y') . ' (1 año a partir de hoy).',
+                    ], 422);
+                }
+                $auditoriaVentana = '⚠ EXCEPCIÓN ' . self::CODIGO_POLITICA_VENTANA_1_ANIO
+                    . ' · llegada ' . $fi->format('Y-m-d') . ' supera el límite ' . $limiteLlegada->format('Y-m-d')
+                    . ' · autorizada por ' . (Auth::user()->name ?? 'n/d') . ' (user ' . Auth::id() . ')'
+                    . ' con permiso ' . \App\Services\Rsv\RsvAcceso::RESERVAS_CREAR_OTRO;
+                Log::info('Reserva fuera de la ventana de 1 año autorizada por permiso', [
+                    'user_id'    => Auth::id(),
+                    'asociado'   => (int) $data['id_user'],
+                    'inmueble'   => (int) $data['id_rsv_catalogo_inmueble'],
+                    'llegada'    => $fi->format('Y-m-d'),
+                    'limite'     => $limiteLlegada->format('Y-m-d'),
+                ]);
+            }
+
             $estadosNoBloqueantes = $this->getEstadosNoBloqueantesIds();
 
             // ─── 3 · 🆕 v29 · TARIFA APLICABLE PRIMERO (v28 la consultaba después) ───
@@ -1254,7 +1396,8 @@ class ReservaController extends Controller
                 'comentario'               => 'Reserva creada desde tab-reservas · Estado inicial: Pendiente · Año ' . $fi->year
                     . ($tarifaAplicable ? ' · Tarifa aplicada: ' . $tarifaAplicable->nombre_temporada : ' · Sin tarifa aplicable')
                     . ' · Límite anual asociado: ' . $limiteAnualAplicable // 🆕 v29
-                    . ($textoAuditoria !== '' ? ' · ' . $textoAuditoria : ''), // 🆕 v31-EXC
+                    . ($textoAuditoria !== '' ? ' · ' . $textoAuditoria : '') // 🆕 v31-EXC
+                    . ($auditoriaVentana !== '' ? ' · ' . $auditoriaVentana : ''),
             ]);
 
             DB::commit();

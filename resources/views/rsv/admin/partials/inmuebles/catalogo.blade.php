@@ -233,6 +233,10 @@
             color: #334155;
             border-color: #cbd5e1 !important;
         }
+        /* WhatsApp de atención del inmueble: verde si tiene número propio, gris si usa el general */
+        #catRoot .cat-btn-wa { color: #94a3b8; }
+        #catRoot .cat-btn-wa.on { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0 !important; }
+        #catRoot .cat-btn-wa:hover { color: #fff; background: #25D366; border-color: #25D366 !important; }
 
         /* ═══ ESTILOS DEL MODAL DE MAPA (IDÉNTICO A BUSCADOR CLIENTE · WAZE / GMAPS) ═══ */
         .cat-map-container {
@@ -571,6 +575,13 @@
                                         </button>
 
                                         @if(!$soloLectura)
+                                            {{-- WhatsApp de atención: abre la edición rápida con el foco en el número --}}
+                                            @php $waProp = $prop->agentesWhatsappPropios(); @endphp
+                                            <button type="button"
+                                                    class="btn cat-btn-pin cat-btn-wa js-cat-wa {{ $waProp ? 'on' : '' }}"
+                                                    title="{{ $waProp ? 'Agentes de WhatsApp: ' . collect($waProp)->map(fn ($a) => $a['nombre'] . ' (+' . $a['numero'] . ')')->implode(', ') . ' · clic para cambiarlos' : 'Sin agentes de WhatsApp (usa el número general). Clic para asignarlos' }}">
+                                                <i class="bi bi-whatsapp"></i>
+                                            </button>
                                             <button type="button"
                                                     class="btn cat-btn-quick js-cat-quick-edit"
                                                     title="Edición rápida de datos básicos"
@@ -580,6 +591,7 @@
                                                     data-city="{{ $prop->city ?? '' }}"
                                                     data-ubicacion="{{ $prop->ubicacion ?? '' }}"
                                                     data-capacidad="{{ $prop->capacidad_maxima ?? 6 }}"
+                                                    data-whatsapp="{{ json_encode($prop->agentesWhatsappPropios()) }}"
                                                     data-active="{{ $esActivo ? '1' : '0' }}">
                                                 <i class="bi bi-sliders"></i>
                                             </button>
@@ -742,6 +754,24 @@
                             </div>
                         </div>
 
+                        @php
+                            // Responsable del inmueble: recibe las alertas de encuestas (calificación baja / daños)
+                            try {
+                                $responsablesRsv ??= \App\Models\User::permission(\App\Services\Rsv\RsvAcceso::PANEL)->orderBy('name')->get(['id', 'name']);
+                            } catch (\Throwable $e) { $responsablesRsv = collect(); }
+                        @endphp
+                        <div class="mb-2">
+                            <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Responsable (alertas de encuestas)</label>
+                            <select name="responsable_user_id" class="form-select form-select-sm shadow-none border" style="font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px;">
+                                <option value="">Sin responsable (avisa a quienes gestionan novedades)</option>
+                                @foreach($responsablesRsv as $uResp)
+                                    <option value="{{ $uResp->id }}">{{ $uResp->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        @include('rsv.admin.partials.inmuebles._whatsapp_agentes', ['waAgentes' => [], 'waEditorId' => 'catWaNuevo'])
+
                         <div class="row g-2 align-items-center">
                             <div class="col-5">
                                 <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Capacidad máx.</label>
@@ -827,6 +857,8 @@
                                 <input type="text" class="form-control form-control-sm shadow-none border" name="ubicacion" id="catQeUbicacion" style="font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px; padding: 4px 8px;">
                             </div>
                         </div>
+
+                        @include('rsv.admin.partials.inmuebles._whatsapp_agentes', ['waAgentes' => [], 'waEditorId' => 'catWaQuick'])
 
                         <div class="row g-2 align-items-center">
                             <div class="col-5">
@@ -915,6 +947,24 @@
                                 <input type="text" class="form-control form-control-sm shadow-none border" name="ubicacion" value="{{ old('ubicacion', $inmueble->ubicacion) }}" style="font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px; padding: 4px 8px;">
                             </div>
                         </div>
+
+                        @php
+                            try {
+                                $responsablesRsv ??= \App\Models\User::permission(\App\Services\Rsv\RsvAcceso::PANEL)->orderBy('name')->get(['id', 'name']);
+                            } catch (\Throwable $e) { $responsablesRsv = collect(); }
+                            $respActual = (int) old('responsable_user_id', $inmueble->responsable_user_id);
+                        @endphp
+                        <div class="mb-2">
+                            <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Responsable (alertas de encuestas)</label>
+                            <select name="responsable_user_id" class="form-select form-select-sm shadow-none border" style="font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px;">
+                                <option value="">Sin responsable (avisa a quienes gestionan novedades)</option>
+                                @foreach($responsablesRsv as $uResp)
+                                    <option value="{{ $uResp->id }}" @selected($respActual === (int) $uResp->id)>{{ $uResp->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        @include('rsv.admin.partials.inmuebles._whatsapp_agentes', ['waAgentes' => $inmueble->agentesWhatsappPropios(), 'waEditorId' => 'catWaFicha'])
 
                         <div class="row g-2 align-items-center">
                             <div class="col-5">
@@ -1190,6 +1240,42 @@
             }
         }
 
+        // ── Agentes de WhatsApp del inmueble (editor en crear / editar / edición rápida) ──
+        var catWaSeq = 1000;
+        function catWaVacio(ed) {
+            if (!ed) { return; }
+            var v = ed.querySelector('.js-wa-vacio');
+            if (v) { v.style.display = ed.querySelector('.js-wa-fila') ? 'none' : ''; }
+        }
+        function catWaAgregar(ed, datos) {
+            if (!ed) { return null; }
+            var cont = ed.querySelector('.js-wa-filas');
+            if (!cont) { return null; }
+            if (cont.querySelectorAll('.js-wa-fila').length >= 10) { catToast('Máximo 10 agentes de WhatsApp por inmueble', 'err'); return null; }
+            var tpl = ed.querySelector('template.js-wa-tpl');
+            if (!tpl) { return null; }
+            var i = catWaSeq++;
+            var tmp = document.createElement('div');
+            tmp.innerHTML = tpl.innerHTML.replace(/__I__/g, String(i)).trim();
+            var fila = tmp.firstElementChild;
+            if (datos) {
+                fila.querySelectorAll('input')[0].value = datos.nombre || '';
+                fila.querySelectorAll('input')[1].value = datos.numero || '';
+                var selU = fila.querySelector('select');
+                if (selU) { selU.value = datos.user_id ? String(datos.user_id) : ''; }
+            }
+            cont.appendChild(fila);
+            catWaVacio(ed);
+            return fila;
+        }
+        function catWaLlenar(ed, lista) {
+            if (!ed) { return; }
+            var cont = ed.querySelector('.js-wa-filas');
+            if (cont) { cont.innerHTML = ''; }
+            (lista || []).forEach(function (a) { catWaAgregar(ed, a); });
+            catWaVacio(ed);
+        }
+
         if (window.__catDbgDocHandler) { document.removeEventListener('click', window.__catDbgDocHandler); }
         window.__catDbgDocHandler = function (e) {
             var t = e.target;
@@ -1233,6 +1319,26 @@
                 return;
             }
 
+            // Editor de agentes de WhatsApp: agregar / quitar filas
+            var waAdd = t.closest('.js-wa-add');
+            if (waAdd) { e.preventDefault(); var edA = waAdd.closest('.cat-wa-editor'); var nf = catWaAgregar(edA); if (nf) { nf.querySelector('input').focus(); } return; }
+            var waDel = t.closest('.js-wa-del');
+            if (waDel) {
+                e.preventDefault();
+                var edD = waDel.closest('.cat-wa-editor');
+                var fila = waDel.closest('.js-wa-fila');
+                if (fila) { fila.parentNode.removeChild(fila); }
+                catWaVacio(edD);
+                return;
+            }
+
+            // Botón WhatsApp de la tarjeta → misma edición rápida, con el foco en los agentes
+            var waBtn = t.closest('.js-cat-wa');
+            var waFoco = false;
+            if (waBtn) {
+                var hermano = waBtn.parentElement ? waBtn.parentElement.querySelector('.js-cat-quick-edit') : null;
+                if (hermano) { t = hermano; waFoco = true; }
+            }
             var qeBtn = t.closest('.js-cat-quick-edit');
             if (qeBtn) {
                 e.preventDefault();
@@ -1260,11 +1366,23 @@
                 var iCity = document.getElementById('catQeCity'); if (iCity) iCity.value = city;
                 var iUbic = document.getElementById('catQeUbicacion'); if (iUbic) iUbic.value = ubic;
                 var iCap  = document.getElementById('catQeCapacidad'); if (iCap) iCap.value = cap;
+                var waLista = [];
+                try { waLista = JSON.parse(qeBtn.getAttribute('data-whatsapp') || '[]') || []; } catch (eWa) { waLista = []; }
+                var waEd = document.getElementById('catWaQuick');
+                catWaLlenar(waEd, waLista);
+                var iWa = null;
+                if (waFoco && waEd) {
+                    if (!waLista.length) { catWaAgregar(waEd); }
+                    iWa = waEd.querySelector('.js-wa-fila input');
+                }
                 var iAct  = document.getElementById('catQeActive'); if (iAct) iAct.checked = act;
 
                 var modalEl = document.getElementById('modalQuickEditInmueble');
                 if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
                     bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                    if (waFoco && iWa) {
+                        modalEl.addEventListener('shown.bs.modal', function () { iWa.focus(); iWa.select(); }, { once: true });
+                    }
                 }
             }
         };

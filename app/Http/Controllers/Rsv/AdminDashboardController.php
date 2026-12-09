@@ -50,7 +50,7 @@ class AdminDashboardController extends Controller
         try {
             // 1. Selector maestro (Frontend)
             $listaInmuebles = CatalogoInmueble::select('id', 'name', 'active', 'city')
-                ->orderBy('name', 'asc')
+                ->orderByDesc('active')->orderBy('name', 'asc') // activos primero, luego inactivos (alfabético)
                 ->get();
 
             // 2. Inicialización de ecosistema de variables
@@ -109,7 +109,7 @@ class AdminDashboardController extends Controller
                         'tipoInmueble',
                     ])
                     ->withCount(['reservas', 'bloqueosCalendario'])
-                    ->orderBy('name', 'asc')
+                    ->orderByDesc('active')->orderBy('name', 'asc') // activos primero, luego inactivos (alfabético)
                     ->paginate(12, ['*'], 'page_inmuebles');
 
                 $reservas = Reserva::with(['user', 'status', 'inmueble'])
@@ -218,25 +218,11 @@ class AdminDashboardController extends Controller
                 $nochesOcupadas = min($nochesOcupadas, $diasDelMes);
                 $kpiOcupacion = $diasDelMes > 0 ? (int) round(($nochesOcupadas / $diasDelMes) * 100) : 0;
 
-                $resenasCol = collect();
-                foreach (['resenas', 'reseñas', 'reviews', 'calificaciones', 'valoraciones'] as $kpiRel) {
-                    if (method_exists($inmueble, $kpiRel)) {
-                        $resenasCol = $inmueble->{$kpiRel};
-                        break;
-                    }
-                }
-
-                $kpiResenasCount = $resenasCol ? $resenasCol->count() : 0;
-                if ($kpiResenasCount > 0) {
-                    $suma = 0; $validas = 0;
-                    foreach ($resenasCol as $res) {
-                        $v = $res->calificacion ?? $res->puntaje ?? $res->puntuacion ?? $res->rating ?? $res->estrellas ?? null;
-                        if (!is_null($v) && is_numeric($v)) {
-                            $suma += (float) $v;
-                            $validas++;
-                        }
-                    }
-                    if ($validas > 0) $kpiRating = round($suma / $validas, 1);
+                // Calificación: caché de reseñas APROBADAS (ResenaService::recalcular). Antes se
+                // contaban todas las reseñas de la relación, incluidas pendientes y rechazadas.
+                $kpiResenasCount = (int) ($inmueble->total_resenas ?? 0);
+                if ($kpiResenasCount > 0 && $inmueble->calificacion_promedio !== null) {
+                    $kpiRating = round((float) $inmueble->calificacion_promedio, 1);
                 }
 
                 $mediaCol  = method_exists($inmueble, 'multimedia') ? ($inmueble->multimedia ?? collect()) : collect();
@@ -357,7 +343,7 @@ class AdminDashboardController extends Controller
                         'latestTarifa', 'tipoInmueble',
                     ])
                     ->withCount(['reservas', 'bloqueosCalendario'])
-                    ->orderBy('name', 'asc')
+                    ->orderByDesc('active')->orderBy('name', 'asc') // activos primero, luego inactivos (alfabético)
                     ->paginate(12, ['*'], 'page_inmuebles', $pagina)
                     ->appends($request->query());
             } elseif (is_numeric($inmuebleId)) {
@@ -392,7 +378,7 @@ class AdminDashboardController extends Controller
 
             $inmueblesGrid = CatalogoInmueble::with(['multimedia', 'latestTarifa', 'tipoInmueble'])
                                 ->withCount(['reservas', 'bloqueosCalendario'])
-                                ->orderBy('name', 'asc')
+                                ->orderByDesc('active')->orderBy('name', 'asc') // activos primero, luego inactivos (alfabético)
                                 ->paginate(12, ['*'], 'page_inmuebles', $pagina)
                                 ->appends($request->query());
 

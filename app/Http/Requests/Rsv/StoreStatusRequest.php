@@ -16,6 +16,8 @@ class StoreStatusRequest extends FormRequest
         return [
             'name'      => 'required|string|max:255|unique:rsv_statuses,name',
             'color_hex' => 'nullable|string|max:7',
+            // Si sus reservas dejan libres las fechas del inmueble (regla única de disponibilidad)
+            'libera_fechas' => 'sometimes|boolean',
         ];
     }
 }

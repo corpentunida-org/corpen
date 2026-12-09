@@ -30,6 +30,9 @@ class CatalogoInmueble extends Model
         'active',            // Estado de disponibilidad (1 = Activo, 0 = Inactivo)
         'capacidad_maxima',  // Límite máximo de huéspedes permitidos
         'tipo_inmueble_id',  // Relación lógica con el tipo de inmueble
+        'responsable_user_id', // Recibe las alertas de encuestas (calificación baja / daños)
+        'whatsapp_agentes',  // [{nombre, numero}] · el asociado elige con quién hablar por WhatsApp
+        // calificacion_promedio y total_resenas son caché: solo las escribe ResenaService
     ];
 
     /**
@@ -38,7 +41,54 @@ class CatalogoInmueble extends Model
     protected $casts = [
         'active' => 'boolean',
         'capacidad_maxima' => 'integer',
+        'calificacion_promedio' => 'float',
+        'total_resenas' => 'integer',
+        'whatsapp_agentes' => 'array',
     ];
+
+    /** Agentes de WhatsApp propios del inmueble, limpios: [['nombre' => …, 'numero' => solo dígitos]]. */
+    public function agentesWhatsappPropios(): array
+    {
+        $out = [];
+        foreach ((array) ($this->whatsapp_agentes ?? []) as $a) {
+            $num = preg_replace('/\D+/', '', (string) ($a['numero'] ?? ''));
+            if ($num !== '') {
+                $out[] = [
+                    'nombre'  => trim((string) ($a['nombre'] ?? '')) ?: 'Agente',
+                    'numero'  => $num,
+                    'user_id' => !empty($a['user_id']) ? (int) $a['user_id'] : null, // usuario que atiende (bandeja)
+                ];
+            }
+        }
+        return $out;
+    }
+
+    /** Con quién puede hablar el asociado: los agentes del inmueble o, si no tiene, el número general. */
+    public function agentesWhatsapp(): array
+    {
+        $propios = $this->agentesWhatsappPropios();
+        if ($propios) {
+            return $propios;
+        }
+        $general = (string) config('rsv.soporte.whatsapp');
+        return $general !== '' ? [['nombre' => 'Atención Corpentunida', 'numero' => $general, 'user_id' => null]] : [];
+    }
+
+    /** Responsable del inmueble (alertas de encuestas). */
+    public function responsable(): BelongsTo
+    {
+        return $this->belongsTo(\App\Models\User::class, 'responsable_user_id');
+    }
+
+    public function resenas(): HasMany
+    {
+        return $this->hasMany(Resena::class, 'id_rsv_catalogo_inmueble');
+    }
+
+    public function encuestas(): HasMany
+    {
+        return $this->hasMany(Encuesta::class, 'id_rsv_catalogo_inmueble');
+    }
 
     /**
      * RELACIÓN: Un inmueble pertenece a una categoría o tipo de inmueble.

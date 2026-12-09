@@ -294,7 +294,7 @@
                     if ($otra) { $reservaSel = $otra; $fueraDeContexto = true; }
                 }
                 if ($reservaSel) {
-                    foreach (['transacciones.pasarela', 'mensajes.remitente', 'reviews.autor', 'historialEndosos.usuarioAnterior', 'historialEndosos.usuarioNuevo'] as $rel) {
+                    foreach (['transacciones.pasarela', 'mensajes.remitente', 'reviews.autor', 'historialEndosos.usuarioAnterior', 'historialEndosos.usuarioNuevo', 'reservaOrigen.user', 'reasignadaA.user'] as $rel) {
                         try { $reservaSel->load($rel); } catch (\Throwable $e) { $rsvDbgErr('relación ' . $rel, $e); }
                     }
                 }
@@ -587,6 +587,45 @@
             <span class="lbl"><i class="bi bi-chat-left-text me-1"></i> Comentario de la reserva</span>
             <span class="sub" style="font-size:8.5px; color:var(--ink);">{{ $reservaSel->comentario_reserva ?: '—' }}</span>
         </div></div>
+        @php
+            // Trazabilidad de la reasignación (rsv_reservas.id_rsv_reserva_origen)
+            $rsvEsReasignada = str_contains(str_replace(' ', '', mb_strtolower((string) optional($reservaSel->status)->name)), 'reasignad');
+            $rsvOrigenRes = $reservaSel->relationLoaded('reservaOrigen') ? $reservaSel->reservaOrigen : null;
+            $rsvReasignadaA = $reservaSel->relationLoaded('reasignadaA') ? $reservaSel->reasignadaA : collect();
+            $rsvRutaReasig = \Illuminate\Support\Facades\Route::has('rsv.reservas.reasignacion') ? route('rsv.reservas.reasignacion', $reservaSel->id) : null;
+            $rsvPuedeReasig = \App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::RESERVAS_GESTIONAR);
+        @endphp
+        @if($rsvOrigenRes || $rsvEsReasignada || $rsvReasignadaA->isNotEmpty())
+        <div class="col-12"><div class="fact" style="background:#eef2ff; border-color:#c7d2fe;">
+            <span class="lbl" style="color:#4338ca;"><i class="bi bi-arrow-left-right me-1"></i> Reasignación</span>
+            @if($rsvOrigenRes)
+                <div class="sub" style="font-size:8.5px; color:var(--ink);">
+                    Viene de la reserva
+                    <a href="#" class="rsv-pick fw-bold" data-res-id="{{ $rsvOrigenRes->id }}">{{ $rsvOrigenRes->codigo_reserva ?: '#' . $rsvOrigenRes->id }}</a>
+                    (titular {{ optional($rsvOrigenRes->user)->name ?? 'N/D' }}), que quedó en «Re asignada».
+                </div>
+            @endif
+            @foreach($rsvReasignadaA as $rNueva)
+                <div class="sub" style="font-size:8.5px; color:var(--ink);">
+                    Reasignada a la reserva
+                    <a href="#" class="rsv-pick fw-bold" data-res-id="{{ $rNueva->id }}">{{ $rNueva->codigo_reserva ?: '#' . $rNueva->id }}</a>
+                    (titular {{ optional($rNueva->user)->name ?? 'N/D' }}). Esta reserva ya no ocupa las fechas.
+                </div>
+            @endforeach
+            @if($rsvEsReasignada && $rsvReasignadaA->isEmpty())
+                <div class="sub mb-1" style="font-size:8.5px; color:#92400e;">
+                    <i class="bi bi-exclamation-triangle me-1"></i>Falta vincular la reserva nueva del otro titular (créala con «Nueva Reserva» y escribe aquí su código).
+                </div>
+                @if($rsvRutaReasig && $rsvPuedeReasig)
+                    <form action="{{ $rsvRutaReasig }}" method="POST" class="rsv-ajax-form d-flex align-items-center" style="gap:5px; max-width:420px;">
+                        @csrf
+                        <input type="text" name="codigo" class="form-control form-control-sm" style="font-size:9px;" placeholder="Código de la reserva nueva (p. ej. RSV-20261204-0001)" required>
+                        <button type="submit" class="btn-green" style="padding:3px 10px; white-space:nowrap;"><i class="bi bi-link-45deg"></i> Vincular</button>
+                    </form>
+                @endif
+            @endif
+        </div></div>
+        @endif
     </div>
 
     <div class="row g-3">
@@ -726,6 +765,24 @@
                                 <i class="bi bi-credit-card me-1"></i> {{ optional($tx->pasarela)->nombre ?? optional($tx->pasarela)->name ?? 'Directo' }} · {{ $tx->metodo_pago ?? 'General' }}
                                 @if($tx->referencia_externa) · Ref: {{ $tx->referencia_externa }}@endif
                             </div>
+                            {{-- Fecha de la transacción: la que trae el comprobante (lectura OCR); no hay campo propio --}}
+                            @php
+                                $txFechaPago = null;
+                                try {
+                                    $txFechaLeida = is_array($tx->lectura_comprobante) ? ($tx->lectura_comprobante['fecha'] ?? null) : null;
+                                    $txFechaPago = $txFechaLeida ? \Carbon\Carbon::parse($txFechaLeida) : null;
+                                } catch (\Throwable $eF) { $txFechaPago = null; }
+                            @endphp
+                            <div class="sub mt-1" style="color:#334155;">
+                                <i class="bi bi-calendar-check me-1"></i> Fecha de la transacción:
+                                @if($txFechaPago)
+                                    <strong>{{ $txFechaPago->format('d/m/Y') }}</strong>
+                                    <span class="text-muted" title="Dato leído automáticamente del comprobante adjunto">(según el comprobante)</span>
+                                @else
+                                    <span class="text-muted" title="El lector del comprobante no encontró la fecha; revísala en el soporte">no se pudo leer del comprobante</span>
+                                @endif
+                                · Registrado: {{ optional($tx->created_at)->format('d/m/Y H:i') }}
+                            </div>
                             @if($txSoporte)
                                 <a href="{{ $txSoporte }}" target="_blank" class="btn-mini mt-1 text-decoration-none" title="{{ $txAnulada ? 'El soporte se conserva aunque el pago esté anulado' : 'Abrir el comprobante adjunto' }}">
                                     <i class="bi bi-paperclip" style="font-size:7px;"></i> Ver Soporte
@@ -777,9 +834,9 @@
                 </div>
 
                 @if($rutaEstado)
-                    <form method="POST" action="{{ route($rutaEstado, $reservaSel->id) }}" id="rsvEstadoForm" class="rsv-ajax-form bg-white p-2 rounded" style="border:1px solid var(--grid-2);">
+                    <form method="POST" action="{{ route($rutaEstado, $reservaSel->id) }}" id="rsvEstadoForm" class="rsv-ajax-form p-2 rounded" style="background:#fff7ed; border:2px solid #fb923c; box-shadow:0 0 0 3px rgba(251,146,60,.15);">
                         @csrf @method('PATCH')
-                        <label class="lbl" style="color:var(--accent);">Actualizar estado a</label>
+                        <label class="lbl" style="color:#c2410c;"><i class="bi bi-pencil-square me-1"></i>Actualizar estado a</label>
                         <select name="id_rsv_statuses" id="rsvEstadoSelect" class="form-select form-select-sm mb-1 fw-semibold" style="font-size:9px; color:var(--ink-2);" title="Elige el nuevo estado de la reserva">
                             @foreach($steps as $s)
                                 <option value="{{ $s->id }}" {{ ($siguiente?->id ?? $reservaSel->id_rsv_statuses) == $s->id ? 'selected' : '' }}>
@@ -788,8 +845,8 @@
                             @endforeach
                         </select>
                         <input type="text" name="comentario" class="form-control form-control-sm mb-2" style="font-size:9px;" placeholder="Nota para auditoría (opcional)…" title="Este comentario quedará en el historial">
-                        <button type="submit" class="btn-green w-100 justify-content-center" style="padding:4px 10px;" title="Aplicar el cambio de estado">
-                            <i class="bi bi-arrow-repeat"></i> Cambiar Estado
+                        <button type="submit" class="btn-green w-100 justify-content-center" style="padding:4px 10px;" title="Aplicar el cambio de estado (p. ej. Cancelada para anular la reserva)">
+                            <i class="bi bi-pencil-square"></i> Eliminar o modificar estado
                         </button>
                     </form>
                 @else
@@ -1750,6 +1807,7 @@
             if (response.status === 200 || response.status === 201 || (response.data && response.data.success)) {
                 rsvToast(response.data.message || 'Operación realizada con éxito.', false);
                 rsvRecargar();
+                try { document.dispatchEvent(new CustomEvent('rsv:reserva-actualizada', { detail: { form: form.id || '' } })); } catch (eEv) {}
             } else {
                 if (btn) { btn.disabled = false; btn.innerHTML = original; }
                 if (response.status === 422 && response.data.errors) {

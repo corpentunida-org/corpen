@@ -30,6 +30,11 @@ class RsvAcceso
     public const REVIEWS_VER        = 'rsv.reviews.ver';          // ver calificaciones
     public const REPORTES_VER       = 'rsv.reportes.ver';         // auditoría / informes
     public const CONFIG             = 'rsv.config.gestionar';     // estados, orígenes, pasarelas, tipos de receptor
+    // Encuestas de satisfacción y reseñas
+    public const ENCUESTAS_VER      = 'rsv.encuestas.ver';        // indicadores, respuestas y exportación
+    public const ENCUESTAS_CONFIG   = 'rsv.encuestas.configurar'; // preguntas de la encuesta
+    public const RESENAS_MODERAR    = 'rsv.resenas.moderar';      // aprobar / rechazar / responder reseñas
+    public const NOVEDADES_GESTIONAR = 'rsv.novedades.gestionar'; // daños reportados (y alertas si el inmueble no tiene responsable)
 
     /** Roles del módulo → permisos. "Limitado" de la matriz se resuelve dejando fuera gestionar/cancelar. */
     public const ROLES = [
@@ -37,12 +42,14 @@ class RsvAcceso
             self::PANEL, self::INMUEBLES, self::RESERVAS_VER, self::RESERVAS_CREAR_OTRO, self::RESERVAS_GESTIONAR,
             self::RESERVAS_CANCELAR, self::RESERVAS_EXCEPCION, self::PAGOS_VALIDAR, self::FINANZAS_VER,
             self::SOPORTES_RESPONDER, self::REVIEWS_VER, self::REPORTES_VER, self::CONFIG,
+            self::ENCUESTAS_VER, self::ENCUESTAS_CONFIG, self::RESENAS_MODERAR, self::NOVEDADES_GESTIONAR,
         ],
         'rsv.contabilidad' => [
             self::PANEL, self::RESERVAS_VER, self::PAGOS_VALIDAR, self::FINANZAS_VER, self::REPORTES_VER,
         ],
         'rsv.soporte' => [
             self::PANEL, self::RESERVAS_VER, self::RESERVAS_CREAR_OTRO, self::SOPORTES_RESPONDER, self::REVIEWS_VER,
+            self::ENCUESTAS_VER, self::RESENAS_MODERAR, self::NOVEDADES_GESTIONAR,
         ],
         // Fase 2: verá solo los inmuebles asignados en rsv_usuario_inmueble. Por ahora sin permisos.
         'rsv.hospedador' => [],

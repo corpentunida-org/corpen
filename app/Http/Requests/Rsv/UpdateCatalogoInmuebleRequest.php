@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Rsv;
 
+use App\Http\Requests\Rsv\Concerns\AgentesWhatsappInmueble;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -9,6 +10,8 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class UpdateCatalogoInmuebleRequest extends FormRequest
 {
+    use AgentesWhatsappInmueble;
+
     /**
      * Determina si el usuario está autorizado para hacer esta petición.
      */
@@ -27,6 +30,7 @@ class UpdateCatalogoInmuebleRequest extends FormRequest
                 'active' => $this->has('active') ? 1 : 0,
             ]);
         }
+        $this->normalizarAgentesWhatsapp();
     }
 
     /**
@@ -40,8 +44,10 @@ class UpdateCatalogoInmuebleRequest extends FormRequest
             'ubicacion'        => ['nullable', 'string', 'max:500'], // Asegúrate de incluirlo aquí también
             'capacidad_maxima' => ['required', 'integer', 'min:1'],
             'tipo_inmueble_id' => ['nullable', 'integer', 'exists:rsv_tipo_inmueble,id'],
+            // Responsable (alertas de encuestas). 'sometimes': la edición rápida no lo envía y no debe borrarlo
+            'responsable_user_id' => ['sometimes', 'nullable', 'integer', 'exists:users,id'],
             'active'           => ['required', 'boolean'],
-        ];
+        ] + $this->reglasAgentesWhatsapp();
     }
 
     /**
@@ -54,6 +60,6 @@ class UpdateCatalogoInmuebleRequest extends FormRequest
             'city.required'             => 'La ciudad no puede quedar vacía.',
             'capacidad_maxima.min'      => 'La capacidad máxima debe ser de al menos 1 persona.',
             'tipo_inmueble_id.exists'   => 'El tipo de inmueble seleccionado no es válido en el sistema.',
-        ];
+        ] + $this->mensajesAgentesWhatsapp();
     }
 }

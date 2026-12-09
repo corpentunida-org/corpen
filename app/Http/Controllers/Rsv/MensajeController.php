@@ -117,12 +117,16 @@ class MensajeController extends Controller
             return \App\Services\Rsv\RsvAcceso::denegado('Solo puedes escribir en el soporte de tus reservas.');
         }
 
-        // El chat con el asociado es en vivo: sin agente en línea se le ofrece crear un ticket.
-        if ($esTitular && !\App\Services\Rsv\RsvSoporteAsociado::hayAgenteEnLinea((int) $uid)) {
+        // El chat con el asociado es en vivo: agente en línea en la plataforma. Si no, se le
+        // ofrece crear un ticket o pasar a WhatsApp.
+        if ($esTitular && !\App\Services\Rsv\RsvSoporteAsociado::chatDisponible($reserva, (int) $uid)) {
+            $enHorario = \App\Services\Rsv\HorarioSoporte::enHorario();
             return response()->json([
                 'success'    => false,
                 'sin_agente' => true,
-                'message'    => 'En este momento no hay agentes en línea. Puedes crear un ticket de soporte y te contactaremos.',
+                'message'    => $enHorario
+                    ? 'En este momento no hay agentes disponibles. Puedes crear un ticket de soporte y te contactaremos.'
+                    : 'Nuestro horario de atención por chat es ' . \App\Services\Rsv\HorarioSoporte::texto() . '. Puedes crear un ticket de soporte y te contactaremos.',
             ], 409);
         }
 
@@ -354,29 +358,7 @@ class MensajeController extends Controller
      */
     private function notificarRespuestaAsociado(Reserva $reserva, Mensaje $mensaje): void
     {
-        try {
-            $user = $reserva->user;
-            if (!$user || empty($user->email) || (int) $user->id === (int) $mensaje->id_user_remitente) {
-                return;
-            }
-            $texto = 'Tiene una nueva respuesta del equipo de soporte sobre su reserva <strong>' . e($reserva->codigo_reserva) . '</strong>'
-                . ' en <strong>' . e(optional($reserva->inmueble)->name ?? 'el inmueble') . '</strong>:<br><br>'
-                . '<em>«' . nl2br(e(\Illuminate\Support\Str::limit((string) $mensaje->contenido, 600))) . '»</em><br><br>'
-                . ($mensaje->url_archivo ? 'La respuesta incluye un archivo adjunto que puede ver en el portal.<br><br>' : '')
-                . 'Puede leer la conversación completa y responder desde el Portal de Reservas. ¡Dios le bendiga!';
-
-            Mail::to($user->email)->send(new ReservaInmueble(
-                $user->name,
-                $texto,
-                'Respuesta de soporte · Reserva ' . $reserva->codigo_reserva,
-                false,
-                null,
-                url(route('rsv.cliente.portal')) . '?tab=mis-reservas&reserva_id=' . $reserva->id,
-                'Ver la conversación'
-            ));
-        } catch (Throwable $e) {
-            Log::error('Rsv soporte: no se pudo avisar al asociado (reserva ' . $reserva->id . '): ' . $e->getMessage());
-        }
+        \App\Services\Rsv\RsvSoporteAsociado::notificarRespuesta($reserva, $mensaje);
     }
 
     public function responder(Request $request, string $id): JsonResponse

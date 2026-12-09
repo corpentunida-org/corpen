@@ -19,7 +19,7 @@
             $expedientes = \App\Models\Rsv\CatalogoInmueble::query()
                 ->with(['tipoInmueble', 'latestTarifa', 'tarifasTemporadas', 'multimedia'])
                 ->withCount(['reservas', 'bloqueosCalendario'])
-                ->orderBy('name')
+                ->orderByDesc('active')->orderBy('name')
                 ->get();
         }
     } else {
@@ -442,7 +442,8 @@
                         Supervisa el estado operativo de todas las propiedades, capacidades máximas, tarifas vigentes y accesos directos al expediente de gestión de cada inmueble.
                     </p>
                     <div class="d-flex align-items-center gap-2 flex-wrap">
-                        <button type="button" class="inm-hero-btn-primary" onclick="window.scrollTo({top: 220, behavior: 'smooth'});">
+                        {{-- El catálogo de tarjetas ahora es la sub-pestaña «Inicio» de Propiedades --}}
+                        <button type="button" class="inm-hero-btn-primary" onclick="var t = document.querySelector('[data-bs-target=&quot;#sub-catalogo&quot;]') || document.querySelector('[data-bs-target=&quot;#single-sub-catalogo&quot;]'); if (t) { t.click(); window.scrollTo({top: 220, behavior: 'smooth'}); }">
                             <i class="bi bi-table"></i> Explorar Catálogo ({{ $inmTotalCount }})
                         </button>
                     </div>
@@ -460,52 +461,68 @@
             </div>
         </div>
 
-        {{-- 2. TARJETAS KPI INMOBILIARIAS --}}
+        {{-- 2. OPERACIÓN DE HOY (propiedades activas; reservas que ocupan fechas según Reservas → Estados) --}}
+        @php
+            $opHoy      = now()->startOfDay();
+            $opActIds   = \App\Models\Rsv\CatalogoInmueble::where('active', true)->pluck('id');
+            $opInactivas = \App\Models\Rsv\CatalogoInmueble::where('active', false)->orderBy('name')->pluck('name');
+            $opLiberan  = \App\Models\Rsv\Status::idsQueLiberanFechas();
+            $opBase     = fn () => \App\Models\Rsv\Reserva::whereIn('id_rsv_catalogo_inmueble', $opActIds)
+                              ->when($opLiberan, fn ($q) => $q->whereNotIn('id_rsv_statuses', $opLiberan));
+            // En curso: llegó hoy o antes y aún no sale (el día de salida ya no cuenta)
+            $opEnCurso  = $opBase()->whereDate('fecha_inicio', '<=', $opHoy)->whereDate('fecha_fin', '>', $opHoy)->with('inmueble:id,name')->get(['id', 'id_rsv_catalogo_inmueble']);
+            $opProximas = $opBase()->whereDate('fecha_inicio', '>', $opHoy)->whereDate('fecha_inicio', '<=', $opHoy->copy()->addDays(30))->count();
+            $opProxima  = $opBase()->whereDate('fecha_inicio', '>', $opHoy)->orderBy('fecha_inicio')->with('inmueble:id,name')->first(['id', 'id_rsv_catalogo_inmueble', 'fecha_inicio']);
+            $opBloqueos = \App\Models\Rsv\BloqueoCalendario::whereIn('id_rsv_catalogo_inmueble', $opActIds)->whereDate('fecha_fin', '>=', $opHoy)->count();
+        @endphp
         <div class="inm-kpi-grid">
-            <div class="inm-kpi-card" title="Total de propiedades registradas en el sistema">
+            <div class="inm-kpi-card" title="Propiedades registradas: activas (se pueden reservar) e inactivas (ocultas en el portal)">
                 <div>
-                    <div class="lbl">Total Propiedades</div>
+                    <div class="lbl">Propiedades</div>
                     <div class="val num" style="font-size: 13px; color: var(--ink-2);">{{ $inmTotalCount }}</div>
-                    <div class="sub">en catálogo maestro</div>
+                    <div class="sub"><b style="color:#15803d;">{{ $inmActivosCnt }} activa(s)</b>{{ $opInactivas->isNotEmpty() ? ' · ' . $opInactivas->count() . ' inactiva(s): ' . $opInactivas->implode(', ') : '' }}</div>
                 </div>
                 <div class="inm-kpi-icon" style="color:#1d4ed8; background:#eff6ff; border-color:#bfdbfe;">
                     <i class="bi bi-buildings-fill"></i>
                 </div>
             </div>
 
-            <div class="inm-kpi-card" title="Propiedades con visibilidad activa para reservas">
+            <div class="inm-kpi-card" title="Reservas vigentes cuya estadía incluye la noche de hoy (llegaron hoy o antes y salen después de hoy)">
                 <div>
-                    <div class="lbl">Activas / En Vivo</div>
-                    <div class="val num" style="font-size: 13px; color: #15803d;">{{ $inmActivosCnt }}</div>
-                    <div class="sub">disponibles en plataforma</div>
+                    <div class="lbl">Huéspedes hoy</div>
+                    <div class="val num" style="font-size: 13px; color: #15803d;">{{ $opEnCurso->count() }} <span style="font-size: 9px; color: #94a3b8;">reserva(s) en curso</span></div>
+                    <div class="sub">{{ $opEnCurso->isNotEmpty() ? $opEnCurso->map(fn ($r) => optional($r->inmueble)->name)->filter()->unique()->implode(', ') : 'Ninguna propiedad ocupada hoy' }}</div>
                 </div>
                 <div class="inm-kpi-icon" style="color:#15803d; background:#f0fdf4; border-color:#bbf7d0;">
-                    <i class="bi bi-check-circle-fill"></i>
+                    <i class="bi bi-door-open-fill"></i>
                 </div>
             </div>
 
-            <div class="inm-kpi-card" title="Total de reservas históricas asociadas a las propiedades">
+            <div class="inm-kpi-card" title="Reservas vigentes que llegan entre mañana y los próximos 30 días">
                 <div>
-                    <div class="lbl">Reservas Vinculadas</div>
-                    <div class="val num" style="font-size: 13px; color: #b45309;">{{ $inmTotalReservas }}</div>
-                    <div class="sub">expedientes de estancia</div>
+                    <div class="lbl">Próximas llegadas · 30 días</div>
+                    <div class="val num" style="font-size: 13px; color: #b45309;">{{ $opProximas }}</div>
+                    <div class="sub">{{ $opProxima ? 'La próxima: ' . optional($opProxima->fecha_inicio)->format('d/m/Y') . ' · ' . optional($opProxima->inmueble)->name : 'Sin llegadas programadas' }}</div>
                 </div>
                 <div class="inm-kpi-icon" style="color:#b45309; background:#fffbeb; border-color:#fde68a;">
-                    <i class="bi bi-journal-bookmark-fill"></i>
+                    <i class="bi bi-calendar-event-fill"></i>
                 </div>
             </div>
 
-            <div class="inm-kpi-card" title="Propiedades inactivas y bloqueos de mantenimiento registrados">
+            <div class="inm-kpi-card" title="Bloqueos de calendario (mantenimiento, uso interno) que terminan hoy o después">
                 <div>
-                    <div class="lbl">Inactivas / Bloqueos</div>
-                    <div class="val num" style="font-size: 13px; color: #7c3aed;">{{ $inmInactivosCnt }} <span style="font-size: 9px; color: #94a3b8;">inact.</span></div>
-                    <div class="sub"><b>{{ $inmTotalBloqueos }}</b> bloqueo(s) en calendario</div>
+                    <div class="lbl">Bloqueos vigentes</div>
+                    <div class="val num" style="font-size: 13px; color: #7c3aed;">{{ $opBloqueos }}</div>
+                    <div class="sub">{{ $opBloqueos ? 'fechas cerradas por mantenimiento u otro motivo' : 'Ninguna fecha bloqueada' }}</div>
                 </div>
                 <div class="inm-kpi-icon" style="color:#7c3aed; background:#f5f3ff; border-color:#ddd6fe;">
-                    <i class="bi bi-pause-circle-fill"></i>
+                    <i class="bi bi-slash-circle-fill"></i>
                 </div>
             </div>
         </div>
+
+        {{-- 2b. RESERVAS POR APARTAMENTO Y ESTADO (filtro de periodo; por defecto el último mes) --}}
+        @include('rsv.admin.partials.inmuebles._indicadores_reservas')
 
         {{-- 3. TABLA GLOBAL --}}
         <div class="p-3 bg-white rounded-3 border" style="border-color: #f1f5f9 !important;">
@@ -651,6 +668,9 @@
                 <i class="bi bi-arrow-left"></i> Volver al Catálogo
             </a>
         </div>
+
+        {{-- Reservas de este inmueble por estado (filtro de periodo; por defecto el último mes) --}}
+        @include('rsv.admin.partials.inmuebles._indicadores_reservas', ['indInmuebleId' => $inmueble->id])
 
         <div class="row g-3">
             <div class="col-12 col-lg-5 col-xl-4">

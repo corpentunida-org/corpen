@@ -959,9 +959,10 @@
             if (bn) bn.disabled = (page >= pages);
             var cTodas = document.getElementById('rhCntTodas');
             if (cTodas) cTodas.textContent = '(' + DS.length + ')';
-            var c1 = document.querySelector('.fchip .cnt[data-cnt="1"]');
+            // Acotado a los chips de huéspedes: el listado de Inicio también usa .cnt[data-cnt="1"].
+            var c1 = document.querySelector('.fchip[data-tit="1"] .cnt[data-cnt="1"]');
             if (c1) c1.textContent = '(' + DS.filter(function (x) { return String(x.tit) === '1'; }).length + ')';
-            var c0 = document.querySelector('.fchip .cnt[data-cnt="0"]');
+            var c0 = document.querySelector('.fchip[data-tit="0"] .cnt[data-cnt="0"]');
             if (c0) c0.textContent = '(' + DS.filter(function (x) { return String(x.tit) === '0'; }).length + ')';
         }
 

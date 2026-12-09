@@ -254,7 +254,7 @@
             {{-- KPI 6: Mis Reseñas --}}
             <div class="col-6 col-md-4 col-xl-2">
                 <div class="card kpi-card border shadow-sm h-100 bg-white js-portal-kpi-nav"
-                     data-parent="#cli-pagos" data-child="#pg-sub-reviews"
+                     data-parent="#cli-resenas" data-child=""
                      title="Ver y publicar reseñas de mis estadías">
                     <div class="card-body p-2 px-3 d-flex flex-column justify-content-center">
                         <div class="d-flex justify-content-between align-items-center mb-1">
@@ -297,8 +297,18 @@
                     </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" data-bs-toggle="tab" data-bs-target="#cli-pagos" type="button" role="tab">
-                            <i class="bi bi-wallet2 me-1"></i> Pagos y Reseñas
+                            <i class="bi bi-wallet2 me-1"></i> Pagos
                             <span class="badge bg-light text-secondary border ms-1" id="portalBadgeAbonado">{{ $fmtMoney($cliAbonado) }}</span>
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#cli-resenas" type="button" role="tab">
+                            <i class="bi bi-star me-1"></i> Reseñas
+                            @if(($kpiEncuestasPend ?? 0) > 0)
+                                <span class="badge bg-warning text-dark ms-1" id="portalBadgeReviews" title="Estadías por calificar">{{ $kpiEncuestasPend }} por calificar</span>
+                            @else
+                                <span class="badge bg-light text-secondary border ms-1" id="portalBadgeReviews">{{ $cliReviews }}</span>
+                            @endif
                         </button>
                     </li>
                 </ul>
@@ -456,7 +466,7 @@
                         </div>
                     </div>
 
-                    {{-- ─────────── TAB 5: PAGOS Y RESEÑAS ─────────── --}}
+                    {{-- ─────────── TAB 5: PAGOS ─────────── --}}
                     <div class="tab-pane fade" id="cli-pagos" role="tabpanel">
                         <div class="subnav-fusion d-flex align-items-center justify-content-between flex-wrap gap-2">
                             <div class="d-flex align-items-center gap-2 text-success-emphasis fw-bold small">
@@ -471,16 +481,6 @@
                                 <li class="nav-item" role="presentation">
                                     <button class="nav-link" data-bs-toggle="pill" data-bs-target="#pg-sub-transacciones" type="button" role="tab">
                                         <i class="bi bi-receipt me-1"></i> Transacciones
-                                    </button>
-                                </li>
-                                <li class="nav-item" role="presentation">
-                                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#pg-sub-pasarelas" type="button" role="tab">
-                                        <i class="bi bi-credit-card me-1"></i> Pasarelas
-                                    </button>
-                                </li>
-                                <li class="nav-item" role="presentation">
-                                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#pg-sub-reviews" type="button" role="tab">
-                                        <i class="bi bi-star-fill me-1"></i> Reseñas
                                     </button>
                                 </li>
                             </ul>
@@ -501,20 +501,21 @@
                                     <div class="text-center py-4 text-muted">Vista "Transacciones" no encontrada.</div>
                                 @endif
                             </div>
-                            <div class="tab-pane fade" id="pg-sub-pasarelas" role="tabpanel">
-                                @if(view()->exists('rsv.cliente.partials.pagos.pasarelas'))
-                                    @include('rsv.cliente.partials.pagos.pasarelas')
-                                @else
-                                    <div class="text-center py-4 text-muted">Vista "Pasarelas" no encontrada.</div>
-                                @endif
+                        </div>
+                    </div>
+
+                    {{-- ─────────── TAB 6: RESEÑAS (antes sub-pestaña de Pagos) ─────────── --}}
+                    {{-- Encuestas de satisfacción (rsv_encuestas / rsv_resenas). El parcial anterior
+                         partials/pagos/reviews (sistema rsv_reviews) ya no se usa en el portal. --}}
+                    <div class="tab-pane fade" id="cli-resenas" role="tabpanel">
+                        <div class="subnav-fusion d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2 text-success-emphasis fw-bold small">
+                                <i class="bi bi-star-fill"></i> Mis Reseñas:
+                                <span class="fw-normal text-muted">califica tus estadías y consulta lo que has publicado</span>
                             </div>
-                            <div class="tab-pane fade" id="pg-sub-reviews" role="tabpanel">
-                                @if(view()->exists('rsv.cliente.partials.pagos.reviews'))
-                                    @include('rsv.cliente.partials.pagos.reviews')
-                                @else
-                                    <div class="text-center py-4 text-muted">Vista "Reseñas" no encontrada.</div>
-                                @endif
-                            </div>
+                        </div>
+                        <div class="p-3 reservas-soft">
+                            @include('rsv.cliente.partials.resenas.index')
                         </div>
                     </div>
 
@@ -621,8 +622,9 @@
                     'chat-receptores':     ['#cli-chat', '#ch-sub-receptores'],
                     'pagos':               ['#cli-pagos', '#pg-sub-inicio'],
                     'pagos-transacciones': ['#cli-pagos', '#pg-sub-transacciones'],
-                    'pagos-pasarelas':     ['#cli-pagos', '#pg-sub-pasarelas'],
-                    'pagos-reviews':       ['#cli-pagos', '#pg-sub-reviews']
+                    'pagos-pasarelas':     ['#cli-pagos', '#pg-sub-transacciones'], // pestaña Pasarelas retirada
+                    'pagos-reviews':       ['#cli-resenas', null], // enlaces viejos: Reseñas ahora es pestaña superior
+                    'resenas':             ['#cli-resenas', null]
                 };
 
                 // Pestaña inicial: la decide SOLO la URL. Entrar desde el menú (sin parámetros)

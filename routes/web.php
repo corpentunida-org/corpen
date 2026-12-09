@@ -928,6 +928,41 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         Route::get('cliente-pagos-pasarelas-fragmento', [ClientePortalController::class, 'pagosPasarelasFragmento'])
             ->name('cliente.pagos.pasarelas.fragmento'); // partials/pagos/pasarelas.blade.php
 
+        // Encuesta de satisfacción: destino del enlace firmado del correo (solo el titular)
+        Route::get('cliente-encuesta/{encuesta}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'mostrar'])
+            ->name('cliente.encuesta.mostrar');
+        Route::post('cliente-encuesta/{encuesta}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'responder'])
+            ->middleware('throttle:10,1')
+            ->name('cliente.encuesta.responder');
+        // Ficha pública: calificaciones y reseñas APROBADAS del inmueble (buscador y checkout)
+        Route::get('cliente-inmueble/{inmueble}/resenas', [\App\Http\Controllers\Rsv\EncuestaController::class, 'resenasInmueble'])
+            ->whereNumber('inmueble')
+            ->name('cliente.inmueble.resenas');
+
+        // Panel admin · Encuestas: moderación de reseñas y novedades (permisos en RsvAutorizacion)
+        Route::post('resenas/{resena}/aprobar', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'aprobar'])->name('resenas.aprobar');
+        Route::post('resenas/{resena}/rechazar', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'rechazar'])->name('resenas.rechazar');
+        Route::post('resenas/{resena}/responder', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'responder'])->name('resenas.responder');
+        Route::post('novedades/{novedad}/estado', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'novedadEstado'])->name('novedades.estado');
+
+        // Panel admin · Propiedades → Indicadores: reservas por estado y por inmueble (filtro de periodo)
+        Route::get('inmuebles-indicadores', \App\Http\Controllers\Rsv\InmuebleIndicadoresController::class)->name('inmuebles-indicadores');
+
+        // Panel admin · Soportes → Motivos: lo que el asociado elige antes de WhatsApp / ticket
+        Route::post('soporte-motivos', [\App\Http\Controllers\Rsv\SoporteMotivoController::class, 'store'])->name('soporte-motivos.store');
+        Route::put('soporte-motivos/{motivo}', [\App\Http\Controllers\Rsv\SoporteMotivoController::class, 'update'])->whereNumber('motivo')->name('soporte-motivos.update');
+        Route::post('soporte-motivos/{motivo}/toggle', [\App\Http\Controllers\Rsv\SoporteMotivoController::class, 'toggle'])->whereNumber('motivo')->name('soporte-motivos.toggle');
+        // Panel admin · Soportes → Bandeja: los agentes cierran solicitudes (WhatsApp / ticket) con observación y soporte
+        Route::post('soporte-solicitudes/{solicitud}/cerrar', [\App\Http\Controllers\Rsv\SoporteSolicitudController::class, 'cerrar'])->whereNumber('solicitud')->name('soporte-solicitudes.cerrar');
+        Route::post('soporte-solicitudes/{solicitud}/responder', [\App\Http\Controllers\Rsv\SoporteSolicitudController::class, 'responder'])->whereNumber('solicitud')->name('soporte-solicitudes.responder');
+        Route::get('soporte-solicitudes/{solicitud}/adjunto', [\App\Http\Controllers\Rsv\SoporteSolicitudController::class, 'adjunto'])->whereNumber('solicitud')->name('soporte-solicitudes.adjunto');
+
+
+        // Lectura OCR del comprobante para precargar el formulario de pago (Tesseract local)
+        Route::post('cliente-pagos-leer-comprobante', [ClientePortalController::class, 'leerComprobante'])
+            ->middleware('throttle:20,1')
+            ->name('cliente.pagos.leer-comprobante');
+
         Route::get('cliente-pagos-reviews-fragmento', [ClientePortalController::class, 'pagosReviewsFragmento'])
             ->name('cliente.pagos.reviews.fragmento'); // partials/pagos/reviews.blade.php
 
@@ -948,6 +983,8 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         Route::get('reservas/fechas-ocupadas/{inmueble}', [ReservaController::class, 'fechasOcupadasAjax'])->name('reservas.fechas-ocupadas');
         Route::post('reservas/store-ajax', [ReservaController::class, 'storeAjax'])->name('reservas.store-ajax');
         Route::patch('reservas/{id}/cambiar-estado', [ReservaController::class, 'cambiarEstado'])->name('reservas.cambiar_estado');
+        // Trazabilidad de "Re asignada": enlaza la reserva original con la nueva del otro titular
+        Route::post('reservas/{id}/reasignacion', [ReservaController::class, 'vincularReasignacion'])->name('reservas.reasignacion');
 
         // [REQ check] Cambiar SOLO la clasificación (tipo) de una propiedad · la usa partials/inmuebles/tipo.blade.php
         Route::put('inmuebles/{id}/tipo', [TipoInmuebleController::class, 'asignarTipo'])->name('inmuebles.tipo.asignar');
@@ -969,6 +1006,10 @@ Route::middleware(['auth', 'rsv.autorizacion'])
             ->name('cliente.soporte.estado');
         Route::post('cliente-soporte/ticket', [\App\Http\Controllers\Rsv\SoporteAsociadoController::class, 'crearTicket'])
             ->name('cliente.soporte.ticket');
+        // WhatsApp: registra la solicitud (motivo + agente) y devuelve el enlace wa.me prellenado
+        Route::post('cliente-soporte/whatsapp', [\App\Http\Controllers\Rsv\SoporteAsociadoController::class, 'whatsapp'])
+            ->middleware('throttle:30,1')
+            ->name('cliente.soporte.whatsapp');
         // Latido del panel admin: mantiene sessions.last_activity al día para figurar "en línea"
         Route::get('admin/latido', fn () => response()->json(['ok' => true]))->name('admin.latido');
 

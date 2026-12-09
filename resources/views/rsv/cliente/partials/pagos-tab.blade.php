@@ -249,29 +249,23 @@
                     <i class="bi bi-wallet2 hero-watermark"></i>
                     <div class="pg-hero-content">
                         <span class="pg-hero-badge">
-                            <i class="bi bi-shield-lock me-1"></i> Gestión Financiera y Calidad
+                            <i class="bi bi-shield-lock me-1"></i> Gestión Financiera
                             @if($montoPagado > 0) · Abonado: ${{ number_format($montoPagado, 0) }} COP @endif
                         </span>
-                        <h2 class="pg-hero-title">Control de Pagos, Pasarelas y Reseñas</h2>
-                        <p class="pg-hero-subtitle">Administra tus comprobantes de aporte de administración, consulta los canales y pasarelas de pago autorizados y califica tu experiencia en cada propiedad visitada.</p>
+                        <h2 class="pg-hero-title">Control de Pagos</h2>
+                        <p class="pg-hero-subtitle">Registra y consulta los pagos de tus reservas con su comprobante y sigue el estado de validación de cada uno.</p>
 
                         <div class="pg-hero-actions">
                             <button type="button" class="btn-pg-primary js-pg-ini-nav" data-target-tab="#pg-sub-transacciones" data-nav-name="Ver Transacciones (Hero)">
                                 <i class="bi bi-receipt"></i> Ver Transacciones ({{ $totalTransacciones }})
-                            </button>
-                            <button type="button" class="btn-pg-outline js-pg-ini-nav" data-target-tab="#pg-sub-pasarelas" data-nav-name="Ver Pasarelas (Hero)">
-                                <i class="bi bi-credit-card"></i> Pasarelas ({{ $totalPasarelas }})
-                            </button>
-                            <button type="button" class="btn-pg-outline js-pg-ini-nav" data-target-tab="#pg-sub-reviews" data-nav-name="Ver Reseñas (Hero)">
-                                <i class="bi bi-star-fill"></i> Mis Reseñas ({{ $totalReviews }})
                             </button>
                         </div>
                     </div>
                 </div>
             </div>
 
-            {{-- [JERARQUÍA 2] 3 MINI-TARJETAS ESTADÍSTICAS HORIZONTALES (CLICABLES) --}}
-            <div class="col-12 col-md-4">
+            {{-- [JERARQUÍA 2] 2 MINI-TARJETAS ESTADÍSTICAS HORIZONTALES (CLICABLES) --}}
+            <div class="col-12 col-md-6">
                 <div class="pg-stat-card js-pg-ini-nav" data-target-tab="#pg-sub-transacciones" data-nav-name="Stat Card · Transacciones">
                     <div class="pg-stat-icon" style="color: #10b981; background: #ecfdf5; border-color: #d1fae5;"><i class="bi bi-cash-stack"></i></div>
                     <div>
@@ -284,28 +278,8 @@
                 </div>
             </div>
 
-            <div class="col-12 col-md-4">
-                <div class="pg-stat-card js-pg-ini-nav" data-target-tab="#pg-sub-pasarelas" data-nav-name="Stat Card · Pasarelas">
-                    <div class="pg-stat-icon" style="color: #3b82f6; background: #eff6ff; border-color: #dbeafe;"><i class="bi bi-credit-card-2-front"></i></div>
-                    <div>
-                        <div class="val text-uppercase" style="font-size: 9px; letter-spacing: 0.5px;">Medios de Pago</div>
-                        <div class="sub mt-1"><b>{{ $totalPasarelas }}</b> pasarela(s) o canal(es) activos.</div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-12 col-md-4">
-                <div class="pg-stat-card js-pg-ini-nav" data-target-tab="#pg-sub-reviews" data-nav-name="Stat Card · Reseñas">
-                    <div class="pg-stat-icon" style="color: #f59e0b; background: #fffbeb; border-color: #fef3c7;"><i class="bi bi-star-fill"></i></div>
-                    <div>
-                        <div class="val text-uppercase" style="font-size: 9px; letter-spacing: 0.5px;">Calificaciones</div>
-                        <div class="sub mt-1"><b>{{ $totalReviews }}</b> reseña(s) publicadas por ti.</div>
-                    </div>
-                </div>
-            </div>
-
-            {{-- [JERARQUÍA 3] 3 TARJETAS DE MÓDULOS DE ACCESO RÁPIDO --}}
-            <div class="col-12 col-md-4 mt-2">
+            {{-- [JERARQUÍA 3] ACCESO RÁPIDO (las reseñas tienen ahora su propia pestaña superior) --}}
+            <div class="col-12 col-md-6">
                 <div class="pg-module-card js-pg-ini-nav" data-target-tab="#pg-sub-transacciones" data-nav-name="Módulo · Transacciones">
                     <div class="pg-module-icon"><i class="bi bi-receipt-cutoff"></i></div>
                     <div class="pg-module-title">Historial de Transacciones</div>
@@ -314,32 +288,6 @@
                     </div>
                     <button type="button" class="pg-link-btn">
                         Ver Transacciones <i class="bi bi-arrow-right"></i>
-                    </button>
-                </div>
-            </div>
-
-            <div class="col-12 col-md-4 mt-2">
-                <div class="pg-module-card js-pg-ini-nav" data-target-tab="#pg-sub-pasarelas" data-nav-name="Módulo · Pasarelas">
-                    <div class="pg-module-icon"><i class="bi bi-bank"></i></div>
-                    <div class="pg-module-title">Pasarelas y Cuentas</div>
-                    <div class="pg-module-desc">
-                        Revisa las pasarelas electrónicas, cuentas bancarias y canales oficiales habilitados para realizar el pago de tu aporte de administración.
-                    </div>
-                    <button type="button" class="pg-link-btn">
-                        Consultar Pasarelas <i class="bi bi-arrow-right"></i>
-                    </button>
-                </div>
-            </div>
-
-            <div class="col-12 col-md-4 mt-2">
-                <div class="pg-module-card js-pg-ini-nav" data-target-tab="#pg-sub-reviews" data-nav-name="Módulo · Reseñas">
-                    <div class="pg-module-icon"><i class="bi bi-award"></i></div>
-                    <div class="pg-module-title">Mis Reseñas y Evaluaciones</div>
-                    <div class="pg-module-desc">
-                        Evalúa el estado del inmueble, la limpieza y la atención recibida durante tu estadía para ayudarnos a mantener la excelencia del servicio.
-                    </div>
-                    <button type="button" class="pg-link-btn">
-                        Gestionar Reseñas <i class="bi bi-arrow-right"></i>
                     </button>
                 </div>
             </div>

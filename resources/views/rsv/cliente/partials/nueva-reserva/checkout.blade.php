@@ -268,6 +268,11 @@
                         </div>
                     </div>
 
+                    {{-- Opiniones de asociados (reseñas aprobadas) --}}
+                    <div class="mb-3">
+                        @include('rsv.cliente.partials.resenas.ficha', ['inm' => $inm, 'compacto' => true])
+                    </div>
+
                     <div class="checkout-info-card d-flex justify-content-between align-items-center flex-wrap gap-3">
                         <div>
                             <div class="sub mb-1 text-uppercase fw-bold">Llegada (Check-in)</div>

@@ -38,6 +38,9 @@ class AppServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::policy(\App\Models\Calidad\Documento::class, \App\Policies\Calidad\DocumentoPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\Calidad\Carpeta::class, \App\Policies\Calidad\CarpetaPolicy::class);
 
+        // Módulo Rsv: encuesta de satisfacción (solo el titular, una vez, después del check-out)
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\Rsv\Encuesta::class, \App\Policies\Rsv\EncuestaPolicy::class);
+
         Blade::if('candirect', function ($permiso) {
             return Auth::check() && Auth::user()->getDirectPermissions()->pluck('name')->contains($permiso);
         });

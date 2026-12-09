@@ -189,7 +189,9 @@
                     content: ''; position: absolute; top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg);
                     width: 8px; height: 8px; background: #fff; border-top: 1px solid var(--grid-2); border-left: 1px solid var(--grid-2);
                 }
-                .popover-close { position: absolute; top: 8px; right: 8px; font-size: 10px; cursor: pointer; color: var(--ink-3); z-index: 10;}
+                /* La X va en su propia franja superior: antes quedaba encima del botón "›" y el clic cerraba el calendario */
+                .popover-close { position: absolute; top: 6px; right: 8px; font-size: 10px; cursor: pointer; color: var(--ink-3); z-index: 10;}
+                .rsv-popover .cal-nav { margin-top: 14px; }
                 .popover-close:hover { color: var(--ink-2); }
                 .xls-select { font-size: 8.5px; color: var(--ink-2); background: #fff; border: 1px solid var(--grid-2); border-radius: 3px; padding: 4px 8px; width: 100%; outline: 0; margin-bottom: 8px; }
 
@@ -345,6 +347,16 @@
 
                         <div class="rsv-info-title">{{ $inm->name }}</div>
                         <div class="rsv-info-sub"><i class="bi bi-geo-alt"></i> {{ $inm->city ?? 'S/U' }} · Cap. {{ $inm->capacidad_maxima ?? '-' }}</div>
+                        {{-- Calificación pública (caché de reseñas aprobadas) --}}
+                        <div class="rsv-info-sub" style="margin-top:2px;">
+                            @if(($inm->total_resenas ?? 0) > 0)
+                                <i class="bi bi-star-fill" style="color:#f59e0b;"></i>
+                                <b style="color:#334155;">{{ number_format((float) $inm->calificacion_promedio, 1, ',', '') }}</b>
+                                ({{ $inm->total_resenas }} {{ $inm->total_resenas == 1 ? 'reseña' : 'reseñas' }})
+                            @else
+                                <i class="bi bi-star"></i> Sin reseñas aún
+                            @endif
+                        </div>
 
                         <div class="rsv-info-price">
                             {{ $precioMin ? ('$'.number_format($precioMin, 0)) : '--' }} <span>/ Mín. Reserva</span>
@@ -388,7 +400,7 @@
                                 <input type="hidden" name="inmueble_id" value="{{ $inm->id }}">
                                 <input type="hidden" name="fi" id="fldFechaIni_{{ $inm->id }}" required>
                                 <input type="hidden" name="ff" id="fldFechaFin_{{ $inm->id }}" required>
-                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                <div class="cal-nav d-flex justify-content-between align-items-center mb-1">
                                     <button type="button" class="btn-outline" style="padding:1px 6px;" onclick="window.rvTabApi.cambiarMes(-1, {{ $inm->id }})">‹</button>
                                     <span id="calMonthLbl_{{ $inm->id }}" class="cal-title">Cargando...</span>
                                     <button type="button" class="btn-outline" style="padding:1px 6px;" onclick="window.rvTabApi.cambiarMes(1, {{ $inm->id }})">›</button>
@@ -479,6 +491,11 @@
                                                     <p>Electrodomésticos modernos y utensilios listos para usar.</p>
                                                 </div>
                                             </div>
+                                        </div>
+
+                                        <h5 class="text-center mb-3 fw-bold" style="color: var(--accent);">Opiniones de asociados</h5>
+                                        <div class="mb-5">
+                                            @include('rsv.cliente.partials.resenas.ficha', ['inm' => $inm, 'compacto' => false])
                                         </div>
 
                                         <h5 class="text-center mb-3 fw-bold" style="color: var(--accent);">Galería de Fotos</h5>
@@ -818,6 +835,7 @@
             var hoy = new Date();
             RSV_CAL[id] = { year: hoy.getFullYear(), month: hoy.getMonth(), start: null, end: null, occupied: [] };
             rvdbg('Inicializando calendario flotante para inmueble ID: ' + id, 'info');
+            pintarCalendario(id); // Pintar ya el mes (sin ocupación): antes quedaba vacío hasta que respondía la API
         } else {
             rvdbg('Reabriendo calendario inmueble ID: ' + id + ' (sincronizando disponibilidad fresca)', 'ev');
             pintarCalendario(id); // Pintado inmediato mientras llega la respuesta fresca
@@ -829,6 +847,9 @@
     function fetchOccupied(id) {
         var state = RSV_CAL[id];
         if (!state) return;
+        // Identifica esta consulta: si el usuario cambia de mes antes de que responda, la respuesta vieja se descarta
+        state.consulta = (state.consulta || 0) + 1;
+        var consulta = state.consulta;
         var url = ENDPOINT_BASE.replace('__INM__', id)
             + '?year=' + state.year
             + '&month=' + (state.month + 1)
@@ -844,6 +865,7 @@
             .then(r => r.json())
             .then(data => {
                 var ms = Math.round(performance.now() - t0);
+                if (consulta !== state.consulta) return; // respuesta de un mes que ya no se está viendo
                 if (data.success) {
                     state.occupied = normalizarOcupadas(data);
 
@@ -866,9 +888,11 @@
                     pintarCalendario(id);
                 } else {
                     rvdbg('Error en API de disponibilidad para inmueble #' + id + ' (' + ms + 'ms)', 'err');
+                    pintarCalendario(id);
                 }
             }).catch(e => {
                 rvdbg('Error de red al consultar disponibilidad: ' + e.message, 'err');
+                if (consulta === state.consulta) pintarCalendario(id);
             });
     }
 
@@ -884,12 +908,29 @@
         });
     });
 
+    // VENTANA DE RESERVA: la llegada puede ser como máximo 1 año después de hoy
+    // (misma regla que ReservaController::storeAjax).
+    function limiteLlegada() {
+        let d = new Date(); d.setHours(0,0,0,0);
+        d.setFullYear(d.getFullYear() + 1);
+        return d;
+    }
+
     function cambiarMes(direccion, id) {
         let state = RSV_CAL[id];
-        state.month += direccion;
-        if (state.month < 0) { state.month = 11; state.year--; }
-        else if (state.month > 11) { state.month = 0; state.year++; }
+        let y = state.year, m = state.month + direccion;
+        if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
+        // No avanzar más allá del mes límite (un mes más si se está eligiendo la salida)
+        let lim = limiteLlegada();
+        let mesesExtra = (state.start && !state.end) ? 1 : 0;
+        if (direccion > 0 && (y * 12 + m) > (lim.getFullYear() * 12 + lim.getMonth() + mesesExtra)) {
+            rvdbg('Navegación bloqueada inmueble #' + id + ': fuera de la ventana de 1 año', 'warn');
+            return;
+        }
+        state.year = y; state.month = m;
         rvdbg('Cambiando mes calendario inmueble #' + id + ' a: ' + state.year + '-' + (state.month + 1), 'ev');
+        state.occupied = []; // la ocupación del mes anterior no aplica al nuevo
+        pintarCalendario(id); // el mes cambia al instante; la ocupación se marca cuando responde la API
         fetchOccupied(id);
     }
 
@@ -950,6 +991,7 @@
         let ultimoDiaMes = new Date(state.year, state.month + 1, 0);
         let diaSemanaInicio = primerDiaMes.getDay();
         let hoy = new Date(); hoy.setHours(0,0,0,0);
+        let limLlegada = limiteLlegada();
 
         // Con la llegada elegida y sin salida aún: la salida no puede pasar de llegada + máx. noches
         let limiteSalida = null;
@@ -973,11 +1015,14 @@
             // El límite anual aplica a la LLEGADA: no se evalúa sobre las fechas candidatas a salida
             let eligiendoSalida = state.start && !state.end && timeActual > state.start.getTime();
             let enRango = state.start && state.end && timeActual >= state.start.getTime() && timeActual <= state.end.getTime();
-            let porLimite = !esPasado && !esOcupado && !eligiendoSalida && !enRango && superaLimiteAnual(id, fechaActual);
+            // Más allá de 1 año no se puede LLEGAR; sí salir (si la llegada está dentro de la ventana)
+            let fueraVentana = !esPasado && !eligiendoSalida && !enRango && timeActual > limLlegada.getTime();
+            let porLimite = !esPasado && !esOcupado && !fueraVentana && !eligiendoSalida && !enRango && superaLimiteAnual(id, fechaActual);
 
             let clase = 'cal-cell';
             if (esPasado) clase += ' cal-past';
             else if (esOcupado) clase += ' cal-occ';
+            else if (fueraVentana) clase += ' cal-max';
             else if (porLimite) clase += ' cal-lim';
             else if (excedeMax) clase += ' cal-max';
             else {
@@ -988,6 +1033,7 @@
 
             if (esPasado) html += `<div class="${clase}">${dia}</div>`;
             else if (esOcupado) html += `<div class="${clase}" title="Reservado (o día de alistamiento)">${dia}</div>`;
+            else if (fueraVentana) html += `<div class="${clase}" title="Solo se puede reservar con llegada hasta el ${('0'+limLlegada.getDate()).slice(-2)}/${('0'+(limLlegada.getMonth()+1)).slice(-2)}/${limLlegada.getFullYear()} (1 año)">${dia}</div>`;
             else if (porLimite) html += `<div class="${clase}" title="Ya tienes ${limiteAnualPara(id, fechaActual)} reserva(s) en un periodo de 365 días que incluye esta fecha">${dia}</div>`;
             else if (excedeMax) html += `<div class="${clase}" title="Supera el máximo de ${diasMaxPara(id, state.start)} días de la tarifa">${dia}</div>`;
             else html += `<div class="${clase}" onclick="window.rvTabApi.seleccionarDia(event, ${id}, '${fechaISO}')">${dia}</div>`;
