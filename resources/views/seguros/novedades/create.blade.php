@@ -3,8 +3,24 @@
     @section('titlepage', 'Novedad')
     <x-error />
     @php
-        $activeTab = $activeTab ?? 'generalTab';
+        // Si un ingreso volvió con errores, se reabre la pestaña INGRESO con lo digitado.
+        $volvioIngreso = old('tipoNovedad') === '2';
+        $activeTab = $volvioIngreso ? 'TaskTab' : ($activeTab ?? 'generalTab');
+        $oi = fn ($campo, $defecto = null) => $volvioIngreso ? old($campo, $defecto) : $defecto;
     @endphp
+    @if ($errors->any())
+        <div class="alert alert-danger mt-3" role="alert">
+            <div class="fw-semibold mb-1"><i class="bi bi-x-octagon"></i> La novedad NO se guardó:</div>
+            <ul class="mb-1 ps-3">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+            @if ($volvioIngreso)
+                <div class="small">Corrige y vuelve a adjuntar el formulario PDF (por seguridad, el navegador no conserva el archivo).</div>
+            @endif
+        </div>
+    @endif
     <div class="col-xxl-12 col-xl-12">
         <div class="card border-top-0">
             <div class="card-header p-0">
@@ -14,7 +30,7 @@
                             data-bs-target="#securityTab" aria-selected="true">MODIFICACIÓN</a>
                     </li>
                     <li class="nav-item flex-fill border-top" role="presentation">
-                        <a class="nav-link" data-bs-toggle="tab" data-bs-target="#TaskTab"
+                        <a class="nav-link {{ $activeTab == 'TaskTab' ? 'active' : '' }}" data-bs-toggle="tab" data-bs-target="#TaskTab"
                             aria-selected="true">INGRESO</a>
                     </li>
                     <li class="nav-item flex-fill border-top" role="presentation">
@@ -211,7 +227,7 @@
                 </div>
 
                 {{-- INGRESO --}}
-                <div class="tab-pane fade p-4 " id="TaskTab" role="tabpanel">
+                <div class="tab-pane fade p-4 {{ $activeTab == 'TaskTab' ? 'show active' : '' }}" id="TaskTab" role="tabpanel">
                     <form action={{ route('seguros.novedades.store') }} method="POST" id="formAddPoliza"
                         enctype="multipart/form-data" novalidate>
                         @csrf
@@ -240,7 +256,7 @@
                             <div class="col-lg-12 mb-4">
                                 <label class="form-label">Cédula<span class="text-danger">*</span></label>
                                 <!-- Le añadí un w-25 (width 25%) para que no ocupe toda la pantalla, puedes quitarlo si prefieres -->
-                                <input type="number" class="form-control w-25" name="asegurado" required>
+                                <input type="number" class="form-control w-25" name="asegurado" value="{{ $oi('asegurado') }}" required>
                                 <input type="hidden" name="tipoNovedad" value="2">
                             </div>
                         </div>
@@ -250,19 +266,19 @@
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Primer Apellido<span class="text-danger">*</span></label>
                                 <!-- El CSS 'text-uppercase' muestra la letra en mayúscula visualmente al usuario -->
-                                <input type="text" class="form-control text-uppercase" name="terapl1" required>
+                                <input type="text" class="form-control text-uppercase" name="terapl1" value="{{ $oi('terapl1') }}" required>
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Segundo Apellido</label>
-                                <input type="text" class="form-control text-uppercase" name="terapl2">
+                                <input type="text" class="form-control text-uppercase" name="terapl2" value="{{ $oi('terapl2') }}">
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Primer Nombre<span class="text-danger">*</span></label>
-                                <input type="text" class="form-control text-uppercase" name="ternom1" required>
+                                <input type="text" class="form-control text-uppercase" name="ternom1" value="{{ $oi('ternom1') }}" required>
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Segundo Nombre</label>
-                                <input type="text" class="form-control text-uppercase" name="ternom2">
+                                <input type="text" class="form-control text-uppercase" name="ternom2" value="{{ $oi('ternom2') }}">
                             </div>
                         </div>
 
@@ -271,22 +287,22 @@
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Fecha Nacimiento<span class="text-danger">*</span></label>
                                 <input type="date" class="form-control" name="fechaNacimiento"
-                                    id="fechaNacimiento" required>
+                                    id="fechaNacimiento" value="{{ $oi('fechaNacimiento') }}" required>
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Género<span class="text-danger">*</span></label>
                                 <select name="tergenero" class="form-control">
                                     <option value="V">Masculino</option>
-                                    <option value="H">Femenino</option>
+                                    <option value="H" @selected($oi('tergenero') === 'H')>Femenino</option>
                                 </select>
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Teléfono<span class="text-danger">*</span></label>
-                                <input type="number" class="form-control" name="tertelefono">
+                                <input type="number" class="form-control" name="tertelefono" value="{{ $oi('tertelefono') }}">
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Distrito<span class="text-danger">*</span></label>
-                                <input type="text" class="form-control" name="terdistrito">
+                                <input type="text" class="form-control" name="terdistrito" value="{{ $oi('terdistrito') }}">
                             </div>
                         </div>
                         <div class="mb-3 d-flex align-items-center justify-content-between">
@@ -308,7 +324,7 @@
                                 <label class="form-label">Porcentaje Extraprima</label>
                                 <div class="input-group">
                                     <input type="number" class="form-control" name="extra_prima"
-                                        id="inputextraprima" value="0" required>
+                                        id="inputextraprima" value="{{ $oi('extra_prima', 0) }}" required>
                                     <span class="input-group-text">%</span>
                                 </div>
                             </div>
@@ -321,7 +337,7 @@
                         <div class="nav-link mb-4" id="checkchangevalaseg">
                             <div class="custom-control custom-checkbox">
                                 <input type="checkbox" class="custom-control-input" id="checkbox1" name="estitular"
-                                    value="1" checked>
+                                    value="1" @checked(!$volvioIngreso || old('estitular') === '1')>
                                 <label class="custom-control-label c-pointer" for="checkbox1">El registro que esta
                                     creando es un TITULAR</label>
                             </div>
@@ -332,7 +348,7 @@
                             <div class="input-group">
                                 <div class="input-group-text">$</div>
                                 <input class="form-control" type="number" name="valorpagaraseguradora"
-                                    id="valorpagaraseguradora" required>
+                                    id="valorpagaraseguradora" value="{{ $oi('valorpagaraseguradora') }}" required>
                             </div>
                         </div>
                         <div class="col-lg-3 mb-4">
@@ -341,19 +357,19 @@
                             <div class="input-group">
                                 <div class="input-group-text">$</div>
                                 <input class="form-control" type="number" name="primacorpen" id="valorindividual"
-                                    required>
+                                    value="{{ $oi('primacorpen') }}" required>
                                 <input type="hidden" id="primaaseguradora">
                             </div>
                         </div>
                         <div class="row" id="divnottitular">
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Titular Asociado<span class="text-danger">*</span></label>
-                                <input type="number" class="form-control" name="titularasegurado" required>
+                                <input type="number" class="form-control" name="titularasegurado" value="{{ $oi('titularasegurado') }}" required>
                             </div>
                             <div class="col-lg-3 mb-4">
                                 <label class="form-label">Parentesco<span class="text-danger">*</span></label>
                                 <select name="parentesco" class="form-control">
-                                    <option value="CO">CONYUGUE</option>
+                                    <option value="CO" @selected($oi('parentesco') === 'CO')>CONYUGUE</option>
                                     <option value="HI">HERMANO</option>
                                     <option value="HI">HIJO</option>
                                 </select>
@@ -363,7 +379,7 @@
                             <div class="col-lg-9 mb-4">
                                 <label class="form-label">Observación<span class="text-danger">*</span></label>
                                 <input type="text" class="form-control text-uppercase" name="observaciones"
-                                    required>
+                                    value="{{ $oi('observaciones') }}" required>
                             </div>
                             <div class="col-md-3">
                                 <label for="ubicacion_foto" class="form-label">Formulario</label>
@@ -595,6 +611,11 @@
                                     </option>`
                             );
                         });
+                        // Al volver con error: se deja elegido el plan que se había seleccionado.
+                        if (planAnterior && $select.find(`option[value="${planAnterior}"]`).length) {
+                            $select.val(String(planAnterior));
+                            $('#primaaseguradora').val($select.find('option:selected').data('base'));
+                        }
                     },
                     error: function() {
                         alert('No se pudieron cargar los planes.');
@@ -676,6 +697,61 @@
         toggleRequired();
 
         $('input[name="retiroPastor"]').on("change", toggleRequired);
+
+        // ---- Volver con error: recalcula edad y planes con la fecha que se había digitado ----
+        var planAnterior = @json($oi('planid'));
+        if ($('#formAddPoliza #fechaNacimiento').val()) {
+            $('#formAddPoliza #fechaNacimiento').trigger('change');
+        }
+
+        // ---- PDF del formulario: máximo 10 MB (se avisa al elegirlo, no después de enviar) ----
+        $('input[type="file"][name="formulario_nov"]').on('change', function() {
+            const archivo = this.files && this.files[0];
+            if (archivo && archivo.size > 10 * 1024 * 1024) {
+                alert('El formulario pesa ' + (archivo.size / 1024 / 1024).toFixed(1) +
+                    ' MB y el máximo es 10 MB. Reduce el PDF (escanéalo en menor resolución) y vuelve a adjuntarlo.');
+                this.value = '';
+            }
+        });
+
+        // ---- Salir sin guardar: si hay datos digitados en una novedad, se pregunta antes de salir ----
+        (function() {
+            const formularios = document.querySelectorAll('#formAddNovedad, #formAddPoliza, #idFormRetiro');
+            let sinGuardar = @json($volvioIngreso); // volvió con error: lo digitado aún no está guardado
+            let saliendo = false;
+            const mensaje = 'Hay datos de la novedad que NO se han guardado. ¿Deseas salir sin guardar?';
+
+            formularios.forEach(function(f) {
+                f.addEventListener('input', function() { sinGuardar = true; });
+                f.addEventListener('change', function() { sinGuardar = true; });
+                // Envío válido: no se pregunta (si la validación lo frenó, defaultPrevented = true).
+                f.addEventListener('submit', function(e) { if (!e.defaultPrevented) saliendo = true; });
+            });
+
+            // Enlaces del menú y de la página. Fase de captura: corre antes que el indicador de
+            // «cargando», que no se enciende si aquí se cancela la salida.
+            document.addEventListener('click', function(e) {
+                const enlace = e.target.closest('a[href]');
+                if (!enlace || !sinGuardar || saliendo) return;
+                const href = enlace.getAttribute('href') || '';
+                if (enlace.hasAttribute('data-bs-toggle') || href.startsWith('#') || href.startsWith('javascript') ||
+                    enlace.target === '_blank') return;
+                if (confirm(mensaje)) {
+                    saliendo = true;
+                } else {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+
+            // Atrás, recargar o cerrar la pestaña: aviso del navegador.
+            window.addEventListener('beforeunload', function(e) {
+                if (sinGuardar && !saliendo) {
+                    e.preventDefault();
+                    e.returnValue = mensaje;
+                }
+            });
+        })();
     </script>
     @endcandirect
 </x-base-layout>
