@@ -92,8 +92,14 @@ class SegNovedadesController extends Controller
         // 'nullable' en vez del 'required' original: el código de abajo ya trata el archivo
         // como opcional (solo lo procesa si hasFile('formulario_nov')), así que exigirlo
         // rompería el alta de novedades sin formulario adjunto.
+        // Límite 10 MB (antes 2 MB): los formularios escaneados suelen pasar de 2 MB y el rechazo
+        // era silencioso — la página volvía a otra pestaña con el formulario vacío.
         $request->validate([
-            'formulario_nov' => 'nullable|mimes:pdf|max:2048',
+            'formulario_nov' => 'nullable|mimes:pdf|max:10240',
+        ], [
+            'formulario_nov.mimes'    => 'El formulario debe ser un archivo PDF.',
+            'formulario_nov.max'      => 'El formulario no puede pesar más de 10 MB.',
+            'formulario_nov.uploaded' => 'No se pudo subir el formulario: revisa que sea un PDF de máximo 10 MB.',
         ]);
 
         // 2. MANEJO DEL ARCHIVO
@@ -330,8 +336,14 @@ class SegNovedadesController extends Controller
         //registrar una novedad de retiro
         // Reactivada por el mismo motivo que en store(): 'nullable' porque el archivo se sigue
         // tratando como opcional más abajo.
+        // Límite 10 MB (antes 2 MB): los formularios escaneados suelen pasar de 2 MB y el rechazo
+        // era silencioso — la página volvía a otra pestaña con el formulario vacío.
         $request->validate([
-            'formulario_nov' => 'nullable|mimes:pdf|max:2048',
+            'formulario_nov' => 'nullable|mimes:pdf|max:10240',
+        ], [
+            'formulario_nov.mimes'    => 'El formulario debe ser un archivo PDF.',
+            'formulario_nov.max'      => 'El formulario no puede pesar más de 10 MB.',
+            'formulario_nov.uploaded' => 'No se pudo subir el formulario: revisa que sea un PDF de máximo 10 MB.',
         ]);
         $formulario = null;
         if ($request->hasFile('formulario_nov')) {
