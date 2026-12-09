@@ -61,6 +61,82 @@ class RsvSoporteAsociado
     }
 
     /**
+     * ¿Puede el titular escribir por chat en esta reserva? Sí si hay agente en línea en la
+     * plataforma (lo atienden desde el panel). Si no, puede crear ticket o pasar a WhatsApp.
+     */
+    public static function chatDisponible(?Reserva $reserva, ?int $excluirId = null): bool
+    {
+        return self::hayAgenteEnLinea($excluirId);
+    }
+
+    /**
+     * Correo al asociado: el equipo respondió su consulta de soporte desde el panel.
+     * Botón directo a la reserva. Un fallo del correo solo se registra.
+     */
+    public static function notificarRespuesta(Reserva $reserva, Mensaje $mensaje): void
+    {
+        try {
+            $user = $reserva->user;
+            if (!$user || empty($user->email) || (int) $user->id === (int) $mensaje->id_user_remitente) {
+                return;
+            }
+            $texto = 'Tiene una nueva respuesta del equipo de soporte sobre su reserva <strong>' . e($reserva->codigo_reserva) . '</strong>'
+                . ' en <strong>' . e(optional($reserva->inmueble)->name ?? 'el inmueble') . '</strong>:<br><br>'
+                . '<em>«' . nl2br(e(Str::limit((string) $mensaje->contenido, 600))) . '»</em><br><br>'
+                . ($mensaje->url_archivo ? 'La respuesta incluye un archivo adjunto que puede ver en el portal.<br><br>' : '')
+                . 'Puede leer la conversación completa y responder desde el Portal de Reservas. ¡Dios le bendiga!';
+
+            \Illuminate\Support\Facades\Mail::to($user->email)->send(new \App\Mail\ReservaInmueble(
+                $user->name,
+                $texto,
+                'Respuesta de soporte · Reserva ' . $reserva->codigo_reserva,
+                false,
+                null,
+                url(route('rsv.cliente.portal')) . '?tab=mis-reservas&reserva_id=' . $reserva->id,
+                'Ver la conversación'
+            ));
+        } catch (\Throwable $e) {
+            Log::error('Rsv soporte: no se pudo avisar al asociado (reserva ' . $reserva->id . '): ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Texto prellenado del WhatsApp: origen (app), asociado (nombre y cédula), reserva y, si los
+     * eligió, el motivo y el detalle.
+     */
+    public static function textoWhatsapp(Reserva $reserva, ?string $motivo = null, ?string $detalle = null): string
+    {
+        $reserva->loadMissing(['inmueble', 'user']);
+        $titular = $reserva->user ?? auth()->user();
+        $texto = "Hola, solicito soporte de Reservas desde app.corpentunida.org.co.\n"
+            . 'Asociado: ' . Str::title(mb_strtolower(trim((string) ($titular->name ?? ''))))
+            . (!empty($titular->nid) ? ' · C.C. ' . $titular->nid : '') . "\n"
+            . 'Reserva #' . $reserva->codigo_reserva
+            . ($reserva->inmueble ? ' · ' . $reserva->inmueble->name : '')
+            . ($reserva->fecha_inicio && $reserva->fecha_fin
+                ? ' (' . \Carbon\Carbon::parse($reserva->fecha_inicio)->format('d/m/Y') . ' – ' . \Carbon\Carbon::parse($reserva->fecha_fin)->format('d/m/Y') . ')'
+                : '')
+            . '.';
+        if ($motivo) {
+            $texto .= "\nMotivo: " . $motivo;
+        }
+        if ($detalle = trim((string) $detalle)) {
+            $texto .= "\nDetalle: " . $detalle;
+        }
+        return $texto;
+    }
+
+    /** Registra una solicitud de soporte (WhatsApp o ticket) para los indicadores. Un fallo solo se registra en el log. */
+    public static function registrarSolicitud(array $datos): void
+    {
+        try {
+            \App\Models\Rsv\SoporteSolicitud::create($datos);
+        } catch (\Throwable $e) {
+            Log::warning('Rsv soporte: no se pudo registrar la solicitud · ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Crea el ticket en scp_soportes. Con reserva: la referencia en el detalle y deja la nota en el
      * chat de la reserva. Sin reserva (pestaña Soporte del portal): consulta general del asociado.
      *

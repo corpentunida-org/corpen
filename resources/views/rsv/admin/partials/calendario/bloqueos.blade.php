@@ -367,6 +367,56 @@
         </div>
     </div>
 
+    {{-- 1b. PROPIEDADES (mismo estilo que «Propiedades Disponibles» del portal): «Bloquear fechas» abre el
+         formulario con la propiedad ya elegida y su calendario de ocupación --}}
+    @if($blqStore)
+        @php
+            $blqHoyC = now()->startOfDay();
+            $blqProps = \App\Models\Rsv\CatalogoInmueble::with(['multimedia' => fn ($q) => $q->orderBy('es_portada', 'desc')->orderBy('orden', 'asc')])
+                ->where('active', true)
+                ->when(!empty($blqCtxInmId ?? null), fn ($q) => $q->whereKey($blqCtxInmId))
+                ->orderBy('name')->get();
+            $blqVigPorInm = \App\Models\Rsv\BloqueoCalendario::whereDate('fecha_fin', '>=', $blqHoyC)
+                ->orderBy('fecha_inicio')->get(['id_rsv_catalogo_inmueble', 'fecha_inicio', 'fecha_fin'])->groupBy('id_rsv_catalogo_inmueble');
+        @endphp
+        <style>
+            .blq-props { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px; margin-bottom:16px; }
+            .blq-pcard { background:#fff; border:1px solid #e9eef4; border-radius:10px; padding:8px; display:flex; flex-direction:column; transition:box-shadow .15s, transform .15s; }
+            .blq-pcard:hover { box-shadow:0 6px 16px rgba(15,23,42,.06); transform:translateY(-2px); }
+            .blq-pcard .ph { height:120px; border-radius:7px; overflow:hidden; background:#f1f5f9; display:flex; align-items:center; justify-content:center; }
+            .blq-pcard .ph img { width:100%; height:100%; object-fit:cover; }
+            .blq-pcard .t { font-size:12px; font-weight:800; color:#1e293b; margin-top:7px; }
+            .blq-pcard .s { font-size:9.5px; color:#94a3b8; }
+            .blq-pcard .bdg { font-size:8.5px; font-weight:700; border:1px solid #e2e8f0; border-radius:6px; padding:2px 6px; color:#475569; background:#f8fafc; display:inline-flex; align-items:center; gap:3px; }
+            .blq-pcard .btn-blq { margin-top:auto; background:#3d7a5c; color:#fff; border:none; border-radius:7px; font-size:11px; font-weight:700; padding:7px; display:flex; align-items:center; justify-content:center; gap:5px; }
+            .blq-pcard .btn-blq:hover { background:#2e5c43; }
+        </style>
+        <div class="mb-1 fw-bold" style="font-size:10.5px; color:#334155;"><i class="bi bi-buildings me-1 text-success"></i> Propiedades · elige dónde bloquear fechas</div>
+        <div class="blq-props">
+            @foreach($blqProps as $bp)
+                @php $bpVig = $blqVigPorInm[$bp->id] ?? collect(); $bpImg = optional($bp->multimedia->first())->url_archivo; @endphp
+                <div class="blq-pcard">
+                    <div class="ph">
+                        @if($bpImg)<img src="{{ $bpImg }}" alt="{{ $bp->name }}" loading="lazy">@else<i class="bi bi-house-door text-secondary opacity-25" style="font-size:2rem;"></i>@endif
+                    </div>
+                    <div class="t">{{ $bp->name }}</div>
+                    <div class="s"><i class="bi bi-geo-alt"></i> {{ $bp->city ?? 'S/U' }} · Cap. {{ $bp->capacidad_maxima ?? '-' }}</div>
+                    <div class="d-flex flex-wrap gap-1 my-2">
+                        <span class="bdg" style="{{ $bpVig->isNotEmpty() ? 'color:#7c3aed; border-color:#ddd6fe; background:#f5f3ff;' : '' }}">
+                            <i class="bi bi-slash-circle"></i> {{ $bpVig->count() }} bloqueo(s) vigente(s)
+                        </span>
+                        @if($bpVig->isNotEmpty())
+                            <span class="bdg"><i class="bi bi-calendar3"></i> Próx.: {{ optional($bpVig->first()->fecha_inicio)->format('d/m') }} – {{ optional($bpVig->first()->fecha_fin)->format('d/m') }}</span>
+                        @endif
+                    </div>
+                    <button type="button" class="btn-blq js-blq-card" data-inmueble-id="{{ $bp->id }}">
+                        <i class="bi bi-calendar-x"></i> Bloquear fechas
+                    </button>
+                </div>
+            @endforeach
+        </div>
+    @endif
+
     {{-- 2. CABECERA + CHIPS DE ESTADO + FILTRO DE INMUEBLE + BUSCADOR + ACCIONES --}}
     <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom flex-wrap" style="gap: 8px; border-color: var(--grid) !important;">
         <div class="blq-chip-bar">
@@ -826,7 +876,9 @@
             if (fpCalendario) { try { fpCalendario.redraw(); } catch (e) {} }
         }
 
+        var blqPreInmueble = ''; // propiedad elegida desde su tarjeta («Bloquear fechas»)
         function inmuebleDesdeFiltroSuperior() {
+            if (blqPreInmueble) return blqPreInmueble;
             var selTabla = document.getElementById('blqFilterInmueble');
             if (selTabla && selTabla.value) return selTabla.value;
             var selCal = document.getElementById('filtro_inmueble_cal');
@@ -1242,6 +1294,12 @@
 
                 if (t.closest('#blqBtnCsv'))   { exportarCsvBloqueos(); return; }
                 if (t.closest('#blqBtnNuevo')) { abrirFormulario(null); return; }
+                var blqCard = t.closest('.js-blq-card');
+                if (blqCard) {
+                    blqPreInmueble = blqCard.getAttribute('data-inmueble-id') || '';
+                    Promise.resolve(abrirFormulario(null)).finally(function () { blqPreInmueble = ''; });
+                    return;
+                }
 
                 // Chips de filtro de estado temporal
                 var chip = t.closest('.blq-filter-chip');

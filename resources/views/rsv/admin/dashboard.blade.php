@@ -13,6 +13,20 @@
         };
 
         $modoActual = ($inmuebleId ?? 'todos') === 'todos' ? 'global' : 'individual';
+
+        // Pestaña Encuestas: visible con cualquiera de sus permisos; badge = reseñas por moderar + novedades por atender
+        $verEncuestasTab = \App\Services\Rsv\RsvAcceso::puede(
+            \App\Services\Rsv\RsvAcceso::ENCUESTAS_VER, \App\Services\Rsv\RsvAcceso::RESENAS_MODERAR, \App\Services\Rsv\RsvAcceso::NOVEDADES_GESTIONAR);
+        $encPendGlobal = $encPendInmueble = 0;
+        if ($verEncuestasTab) {
+            try {
+                $encPendCount = fn ($idInm = null) =>
+                    \App\Models\Rsv\Resena::where('estado', 'pendiente')->when($idInm, fn ($q) => $q->where('id_rsv_catalogo_inmueble', $idInm))->count()
+                    + \App\Models\Rsv\Novedad::abiertas()->when($idInm, fn ($q) => $q->where('id_rsv_catalogo_inmueble', $idInm))->count();
+                $encPendGlobal = $encPendCount();
+                $encPendInmueble = isset($inmueble) && $inmueble ? $encPendCount($inmueble->id) : 0;
+            } catch (\Throwable $e) {}
+        }
     @endphp
 
     {{-- ========================================================= --}}
@@ -240,6 +254,14 @@
                                 <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1">{{ $tabSoportesSinResponder ?? 0 }}</span>
                             </button>
                         </li>
+                        @if($verEncuestasTab)
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#global-encuestas" type="button" role="tab">
+                                    <i class="bi bi-star-half me-1"></i> Encuestas
+                                    @if($encPendGlobal)<span class="badge bg-warning text-dark ms-1" title="Reseñas por moderar + novedades por atender">{{ $encPendGlobal }}</span>@endif
+                                </button>
+                            </li>
+                        @endif
                         <li class="nav-item" role="presentation">
                             <button class="nav-link" data-bs-toggle="tab" data-bs-target="#global-auditoria" type="button" role="tab">
                                 <i class="bi bi-shield-check me-1"></i> Auditoría
@@ -260,16 +282,16 @@
                                     <i class="bi bi-diagram-3-fill"></i> Ecosistema Inmobiliario:
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#global-inmuebles" id="inmueblesSubTabs" role="tablist">
-                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#sub-show" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sub-catalogo" type="button" role="tab"><i class="bi bi-grid-3x3 me-1"></i> Catálogo</button></li>
+                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#sub-catalogo" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
+                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sub-show" type="button" role="tab"><i class="bi bi-bar-chart-line me-1"></i> Indicadores</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sub-tarifa" type="button" role="tab"><i class="bi bi-cash-coin me-1"></i> Tarifas</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sub-galeria" type="button" role="tab"><i class="bi bi-images me-1"></i> Galería</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sub-tipo" type="button" role="tab"><i class="bi bi-tags me-1"></i> Tipos</button></li>
                                 </ul>
                             </div>
                             <div class="tab-content p-3" id="inmueblesSubContent">
-                                <div class="tab-pane fade show active" id="sub-show" role="tabpanel">@include('rsv.admin.partials.tab-inmuebles')</div>
-                                <div class="tab-pane fade" id="sub-catalogo" role="tabpanel">
+                                <div class="tab-pane fade" id="sub-show" role="tabpanel">@include('rsv.admin.partials.tab-inmuebles')</div>
+                                <div class="tab-pane fade show active" id="sub-catalogo" role="tabpanel">
                                     @include('rsv.admin.partials.inmuebles.catalogo', ['inmuebles' => $inmueblesGrid ?? $listaInmuebles ?? []])
                                 </div>
                                 <div class="tab-pane fade" id="sub-tarifa" role="tabpanel">@include('rsv.admin.partials.inmuebles.tarifa')</div>
@@ -287,18 +309,14 @@
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#global-reservas" id="reservasSubTabs" role="tablist">
                                     <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#res-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-reservas" type="button" role="tab"><i class="bi bi-journal-check me-1"></i> Reservas</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-huespedes" type="button" role="tab"><i class="bi bi-people me-1"></i> Huéspedes</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-status" type="button" role="tab"><i class="bi bi-flag me-1"></i> Estados</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-origenes" type="button" role="tab"><i class="bi bi-box-arrow-in-down me-1"></i> Orígenes</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-historial" type="button" role="tab"><i class="bi bi-clock-history me-1"></i> Historial</button></li>
                                 </ul>
                             </div>
                             <div class="tab-content p-3" id="reservasSubContent">
                                 <div class="tab-pane fade show active" id="res-sub-inicio" role="tabpanel">@include('rsv.admin.partials.tab-resrvas')</div>
                                 <div class="tab-pane fade" id="res-sub-reservas" role="tabpanel">@include('rsv.admin.partials.reservas.reservas')</div>
-                                <div class="tab-pane fade" id="res-sub-huespedes" role="tabpanel">@include('rsv.admin.partials.reservas.reserva_huespedt')</div>
                                 <div class="tab-pane fade" id="res-sub-status" role="tabpanel">@include('rsv.admin.partials.reservas.status')</div>
-                                <div class="tab-pane fade" id="res-sub-origenes" role="tabpanel">@include('rsv.admin.partials.reservas.origen_reserva')</div>
                                 <div class="tab-pane fade" id="res-sub-historial" role="tabpanel">@include('rsv.admin.partials.reservas.historial_estado')</div>
                             </div>
                         </div>
@@ -350,6 +368,12 @@
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sop-sub-sin-responder" type="button" role="tab"><i class="bi bi-envelope-exclamation me-1"></i> Sin Responder <span class="badge bg-danger ms-1">{{ $tabSoportesSinResponder ?? 0 }}</span></button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sop-sub-respondidos" type="button" role="tab"><i class="bi bi-check2-all me-1"></i> Respondidos <span class="badge bg-secondary ms-1">{{ $tabSoportesRespondidos ?? 0 }}</span></button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sop-sub-todos" type="button" role="tab"><i class="bi bi-chat-left-text me-1"></i> Todos Escritos <span class="badge bg-secondary ms-1">{{ $tabSoportesTotal ?? 0 }}</span></button></li>
+                                    @php
+                                        try { $tabBandejaPend = \App\Models\Rsv\SoporteSolicitud::where('estado', 'pendiente')->where(fn ($w) => $w->where('agente_user_id', auth()->id())->orWhere('canal', 'ticket'))->count(); }
+                                        catch (\Throwable $e) { $tabBandejaPend = 0; }
+                                    @endphp
+                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sop-sub-bandeja" type="button" role="tab"><i class="bi bi-inbox me-1"></i> Bandeja <span class="badge {{ $tabBandejaPend ? 'bg-danger' : 'bg-secondary' }} ms-1">{{ $tabBandejaPend }}</span></button></li>
+                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#sop-sub-indicadores" type="button" role="tab"><i class="bi bi-graph-up-arrow me-1"></i> Indicadores y motivos</button></li>
                                 </ul>
                             </div>
                             <div class="tab-content p-3" id="soportesSubContent">
@@ -357,8 +381,17 @@
                                 <div class="tab-pane fade" id="sop-sub-sin-responder" role="tabpanel">@include('rsv.admin.partials.soportes.sin_responder')</div>
                                 <div class="tab-pane fade" id="sop-sub-respondidos" role="tabpanel">@include('rsv.admin.partials.soportes.respondidos')</div>
                                 <div class="tab-pane fade" id="sop-sub-todos" role="tabpanel">@include('rsv.admin.partials.soportes.todos')</div>
+                                <div class="tab-pane fade" id="sop-sub-bandeja" role="tabpanel">@include('rsv.admin.partials.soportes.bandeja')</div>
+                                <div class="tab-pane fade" id="sop-sub-indicadores" role="tabpanel">@include('rsv.admin.partials.soportes.indicadores')</div>
                             </div>
                         </div>
+
+                        {{-- GLOBAL - TAB 7: ENCUESTAS (satisfacción, reseñas, novedades) --}}
+                        @if($verEncuestasTab)
+                            <div class="tab-pane fade" id="global-encuestas" role="tabpanel">
+                                @include('rsv.admin.partials.tab-encuestas', ['encPref' => 'enc', 'encInmueble' => null])
+                            </div>
+                        @endif
 
                         {{-- GLOBAL - TAB 5: AUDITORÍA --}}
                         <div class="tab-pane fade" id="global-auditoria" role="tabpanel">
@@ -481,7 +514,7 @@
                 {{-- KPI 6: Próximas Entradas --}}
                 <div class="col-6 col-md-3">
                     <div class="card kpi-card border shadow-sm h-100 bg-white js-admin-kpi-nav"
-                         data-parent="#reservas" data-child="#single-res-sub-huespedes"
+                         data-parent="#reservas" data-child="#single-res-sub-inicio"
                          title="Próximo check-in: {{ ($kpiProximaEntrada ?? null)?->format('d/m/Y') ?? '—' }}">
                         <div class="card-body p-2 px-3 d-flex flex-column justify-content-center">
                             <div class="d-flex justify-content-between align-items-center mb-1">
@@ -570,6 +603,14 @@
                                 <span class="badge bg-danger-subtle text-danger border border-danger-subtle ms-1">{{ $soportesSinResponderInmueble ?? 0 }}</span>
                             </button>
                         </li>
+                        @if($verEncuestasTab)
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#encuestas" type="button" role="tab">
+                                    <i class="bi bi-star-half me-1"></i> Encuestas
+                                    @if($encPendInmueble)<span class="badge bg-warning text-dark ms-1" title="Reseñas por moderar + novedades por atender">{{ $encPendInmueble }}</span>@endif
+                                </button>
+                            </li>
+                        @endif
                         <li class="nav-item" role="presentation">
                             <button class="nav-link" data-bs-toggle="tab" data-bs-target="#auditoria" type="button" role="tab">
                                 <i class="bi bi-shield-check me-1"></i> Auditoría
@@ -590,19 +631,19 @@
                                     <i class="bi bi-diagram-3-fill"></i> Ecosistema Inmobiliario:
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#inmuebles" id="inmuebleSingleSubTabs" role="tablist">
-                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#single-sub-show" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-sub-catalogo" type="button" role="tab"><i class="bi bi-grid-3x3 me-1"></i> Catálogo</button></li>
+                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#single-sub-catalogo" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
+                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-sub-show" type="button" role="tab"><i class="bi bi-bar-chart-line me-1"></i> Indicadores</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-sub-tarifa" type="button" role="tab"><i class="bi bi-cash-coin me-1"></i> Tarifas</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-sub-galeria" type="button" role="tab"><i class="bi bi-images me-1"></i> Galería</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-sub-tipo" type="button" role="tab"><i class="bi bi-tags me-1"></i> Tipos</button></li>
                                 </ul>
                             </div>
                             <div class="tab-content p-3" id="inmuebleSingleSubContent">
-                                <div class="tab-pane fade show active" id="single-sub-show" role="tabpanel">@include('rsv.admin.partials.tab-inmuebles', ['inmueble' => $inmueble])</div>
-                                <div class="tab-pane fade" id="single-sub-catalogo" role="tabpanel">
+                                <div class="tab-pane fade" id="single-sub-show" role="tabpanel">@include('rsv.admin.partials.tab-inmuebles', ['inmueble' => $inmueble])</div>
+                                <div class="tab-pane fade show active" id="single-sub-catalogo" role="tabpanel">
                                     @include('rsv.admin.partials.inmuebles.catalogo', [
                                         'inmueble' => $inmueble,
-                                        'inmueblesGrid' => $inmueblesGrid ?? \App\Models\Rsv\CatalogoInmueble::with(['multimedia', 'latestTarifa', 'tipoInmueble'])->paginate(12)
+                                        'inmueblesGrid' => $inmueblesGrid ?? \App\Models\Rsv\CatalogoInmueble::with(['multimedia', 'latestTarifa', 'tipoInmueble'])->orderByDesc('active')->orderBy('name')->paginate(12)
                                     ])
                                 </div>
                                 <div class="tab-pane fade" id="single-sub-tarifa" role="tabpanel">@include('rsv.admin.partials.inmuebles.tarifa', ['inmueble' => $inmueble])</div>
@@ -620,18 +661,14 @@
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#reservas" id="singleReservasSubTabs" role="tablist">
                                     <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#single-res-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-reservas" type="button" role="tab"><i class="bi bi-journal-check me-1"></i> Reservas</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-huespedes" type="button" role="tab"><i class="bi bi-people me-1"></i> Huéspedes</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-status" type="button" role="tab"><i class="bi bi-flag me-1"></i> Estados</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-origenes" type="button" role="tab"><i class="bi bi-box-arrow-in-down me-1"></i> Orígenes</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-historial" type="button" role="tab"><i class="bi bi-clock-history me-1"></i> Historial</button></li>
                                 </ul>
                             </div>
                             <div class="tab-content p-3" id="singleReservasSubContent">
                                 <div class="tab-pane fade show active" id="single-res-sub-inicio" role="tabpanel">@include('rsv.admin.partials.tab-resrvas', ['inmueble' => $inmueble])</div>
                                 <div class="tab-pane fade" id="single-res-sub-reservas" role="tabpanel">@include('rsv.admin.partials.reservas.reservas', ['inmueble' => $inmueble])</div>
-                                <div class="tab-pane fade" id="single-res-sub-huespedes" role="tabpanel">@include('rsv.admin.partials.reservas.reserva_huespedt', ['inmueble' => $inmueble])</div>
                                 <div class="tab-pane fade" id="single-res-sub-status" role="tabpanel">@include('rsv.admin.partials.reservas.status', ['inmueble' => $inmueble])</div>
-                                <div class="tab-pane fade" id="single-res-sub-origenes" role="tabpanel">@include('rsv.admin.partials.reservas.origen_reserva', ['inmueble' => $inmueble])</div>
                                 <div class="tab-pane fade" id="single-res-sub-historial" role="tabpanel">@include('rsv.admin.partials.reservas.historial_estado', ['inmueble' => $inmueble])</div>
                             </div>
                         </div>
@@ -693,6 +730,13 @@
                             </div>
                         </div>
 
+                        {{-- INMUEBLE - TAB 7: ENCUESTAS (filtrada al inmueble) --}}
+                        @if($verEncuestasTab)
+                            <div class="tab-pane fade" id="encuestas" role="tabpanel">
+                                @include('rsv.admin.partials.tab-encuestas', ['encPref' => 'single-enc', 'encInmueble' => $inmueble])
+                            </div>
+                        @endif
+
                         {{-- INMUEBLE - TAB 5: AUDITORÍA --}}
                         <div class="tab-pane fade" id="auditoria" role="tabpanel">
                             <div class="subnav-fusion d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -742,6 +786,8 @@
             var PARENT_KEY   = 'rsv_admin_parent_v3_' + inmuebleId;
             var CHILD_PREFIX = 'rsv_admin_child_v3_' + inmuebleId + '_';
 
+            var destinoExplicitoHasta = 0;
+
             function showTabBySelector(selector) {
                 if (!selector) return false;
                 var btn = document.querySelector('[data-bs-target="' + selector + '"]');
@@ -772,6 +818,8 @@
             // API pública para saltar entre pestañas Padre e Hijo desde KPIs o scripts de parciales
             window.RsvAdmin = {
                 go: function (parentSelector, childSelector) {
+                    // Navegación con destino explícito (tarjetas KPI): no forzar Inicio
+                    if (childSelector) { destinoExplicitoHasta = Date.now() + 800; }
                     if (parentSelector) showTabBySelector(parentSelector);
                     if (childSelector) {
                         setTimeout(function () {
@@ -782,14 +830,31 @@
                 refreshCalendar: refrescarCalendariosVisibles
             };
 
+            // Pestañas padre que NO recuerdan la sub-pestaña: siempre abren en su primera (Inicio)
+            var SIEMPRE_INICIO = ['#global-reservas', '#reservas', '#global-inmuebles', '#inmuebles'];
+            function irAInicio(parentSel) {
+                if (SIEMPRE_INICIO.indexOf(parentSel) === -1) return false;
+                if (Date.now() < destinoExplicitoHasta) return true; // RsvAdmin.go ya eligió sub-pestaña
+                var primera = document.querySelector('.tab-memory-child[data-parent-tab="' + parentSel + '"] .nav-link');
+                if (primera) { showTabBySelector(primera.getAttribute('data-bs-target')); }
+                return true;
+            }
+
             document.addEventListener('DOMContentLoaded', function () {
 
                 // 1. Guardar memoria de Pestaña Padre y restaurar su Sub-pestaña asociada
                 document.querySelectorAll('.tab-memory-parent .nav-link').forEach(function (tab) {
+                    // Clic sobre Reservas estando ya abierta: también vuelve a Inicio
+                    tab.addEventListener('click', function () {
+                        if (tab.classList.contains('active')) { irAInicio(tab.getAttribute('data-bs-target')); }
+                    });
                     tab.addEventListener('shown.bs.tab', function (event) {
                         var targetParent = event.target.getAttribute('data-bs-target');
                         if (!targetParent) return;
                         localStorage.setItem(PARENT_KEY, targetParent);
+
+                        // Reservas siempre arranca en Inicio (categorías generales)
+                        if (irAInicio(targetParent)) return;
 
                         var savedChild = localStorage.getItem(CHILD_PREFIX + targetParent);
                         if (savedChild) {
@@ -840,11 +905,25 @@
                     window.RsvAdmin.go(p, c);
                 });
 
-                // 5. Restauración automática al cargar la página
+                // 5. Restauración automática al cargar la página.
+                //    ?tab=encuestas (enlace de las alertas) manda sobre la última pestaña guardada.
+                var tabUrl = new URLSearchParams(window.location.search).get('tab');
                 var savedParent = localStorage.getItem(PARENT_KEY);
-                if (savedParent && showTabBySelector(savedParent)) {
+                if (tabUrl === 'encuestas' && (showTabBySelector('#global-encuestas') || showTabBySelector('#encuestas'))) {
+                    showTabBySelector('#single-enc-sub-moderacion') || showTabBySelector('#enc-sub-moderacion');
+                    var dest = document.querySelector('.enca-card.is-dest');
+                    if (dest) {
+                        // Si la alerta es por daños, abrir Novedades
+                        if (dest.closest('[id$="-sub-novedades"]')) {
+                            showTabBySelector('#single-enc-sub-novedades') || showTabBySelector('#enc-sub-novedades');
+                        }
+                        setTimeout(function () { dest.style.display = ''; dest.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 300);
+                    }
+                } else if (savedParent && showTabBySelector(savedParent)) {
                     var savedChild = localStorage.getItem(CHILD_PREFIX + savedParent);
-                    if (savedChild) {
+                    if (irAInicio(savedParent)) {
+                        // Reservas: Inicio
+                    } else if (savedChild) {
                         showTabBySelector(savedChild);
                     }
                 } else {

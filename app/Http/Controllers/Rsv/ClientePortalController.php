@@ -104,7 +104,7 @@ class ClientePortalController extends Controller
         $hoy    = Carbon::today()->startOfDay();
 
         $kpiTotal = $kpiActivas = $kpiAbonado = $kpiSaldo = 0;
-        $kpiMensajes = $kpiReviews = $kpiHistorial = 0;
+        $kpiMensajes = $kpiReviews = $kpiHistorial = $kpiEncuestasPend = 0;
         $kpiProximo  = null;
         $misReservas = collect();
         $error       = null;
@@ -157,9 +157,10 @@ class ClientePortalController extends Controller
             }
 
             try {
-                $kpiReviews = class_exists(Review::class)
-                    ? Review::where($this->colResenaAutor(), $userId)->count()
-                    : 0;
+                // Reseñas del sistema de encuestas (rsv_resenas; incluye las traídas de rsv_reviews)
+                $kpiReviews = \App\Models\Rsv\Resena::where('id_user', $userId)->count();
+                $kpiEncuestasPend = \App\Models\Rsv\Encuesta::pendientes()->where('id_user', $userId)
+                    ->where('vence_at', '>', now())->count();
             } catch (Throwable $e) {
                 Log::warning('index: KPI reviews falló → ' . $e->getMessage());
             }
@@ -193,7 +194,7 @@ class ClientePortalController extends Controller
 
         return view('rsv.cliente.portal', compact(
             'kpiTotal', 'kpiActivas', 'kpiProximo', 'kpiAbonado', 'kpiSaldo',
-            'kpiMensajes', 'kpiReviews', 'kpiHistorial', 'misReservas', 'error'
+            'kpiMensajes', 'kpiReviews', 'kpiHistorial', 'kpiEncuestasPend', 'misReservas', 'error'
         ));
     }
 
@@ -417,7 +418,8 @@ class ClientePortalController extends Controller
                 ->get();
 
             foreach ($reservas as $res) {
-                if ($this->reservaEstaCancelada($res)) {
+                // Regla única de disponibilidad (cancelada, incumplida, re asignada…)
+                if (\App\Models\Rsv\Status::liberaFechas($res)) {
                     continue;
                 }
                 $fiCarbon = Carbon::parse($res->{$colFi})->startOfDay();
@@ -465,7 +467,7 @@ class ClientePortalController extends Controller
             foreach ($bloqueos as $blq) {
                 if ($colBResFk && !empty($blq->{$colBResFk})) {
                     $resVinculada = $reservasBloqMap[$blq->{$colBResFk}] ?? null;
-                    if ($resVinculada && $this->reservaEstaCancelada($resVinculada)) {
+                    if ($resVinculada && \App\Models\Rsv\Status::liberaFechas($resVinculada)) {
                         continue;
                     }
                 }
@@ -782,6 +784,32 @@ class ClientePortalController extends Controller
             Log::error('pagosFragmento: ' . $e->getMessage());
             return $this->respuestaFallbackVista($candidatas);
         }
+    }
+
+    /**
+     * Lee el comprobante (OCR local, ver LectorComprobante) para PRECARGAR el formulario de pago.
+     * No guarda nada: el archivo se procesa desde el temporal de la subida y se descarta.
+     * El canal leído se empareja con el catálogo de pasarelas por nombre (sin tildes ni espacios).
+     */
+    public function leerComprobante(Request $request, \App\Services\Rsv\LectorComprobante $lector)
+    {
+        $request->validate([
+            'soporte_pago' => 'required|file|max:10240|mimes:jpg,jpeg,png,webp,gif,pdf',
+        ]);
+        $archivo = $request->file('soporte_pago');
+
+        $r = $lector->leer($archivo->getRealPath(), $archivo->getMimeType());
+        unset($r['texto']); // el texto completo no se envía al navegador
+
+        $r['id_pasarela'] = null;
+        if ($r['entidad']) {
+            $clave = fn ($s) => preg_replace('/[^a-z]/', '', strtr(mb_strtolower((string) $s),
+                ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n']));
+            $buscada = $clave($r['entidad']);
+            $r['id_pasarela'] = optional(Pasarela::all()->first(fn ($p) => $clave($p->nombre) === $buscada))->id;
+        }
+
+        return response()->json($r);
     }
 
     /** [NIVEL 3] - partials/pagos/transacciones.blade.php */

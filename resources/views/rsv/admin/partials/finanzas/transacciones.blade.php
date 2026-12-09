@@ -319,6 +319,14 @@
             .reservas-soft-modal .modal-header { border-bottom: 1px solid #f1f5f9; padding: 9px 14px; }
             .reservas-soft-modal .modal-footer { border-top: 1px solid #f1f5f9; padding: 9px 14px; }
             .reservas-soft-modal .ps-err-msg { font-size: 7.5px; color: #b91c1c; font-weight: 600; }
+            /* Lectura automática del comprobante (OCR) */
+            .trx-ocr-badge { display:inline-flex; align-items:center; gap:3px; font-size:7.5px; font-weight:700; padding:1px 6px; border-radius:10px; cursor:help; white-space:nowrap; }
+            .trx-ocr-badge.is-ok { background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; }
+            .trx-ocr-badge.is-warn { background:#fffbeb; color:#b45309; border:1px solid #fde68a; }
+            .trx-ocr-box { border:1px solid #e9eef4; background:#fafbfd; border-radius:5px; padding:6px 9px; font-size:8.5px; color:#475569; line-height:1.5; }
+            .trx-ocr-box.is-ok { background:#f0fdf4; border-color:#bbf7d0; }
+            .trx-ocr-box.is-warn { background:#fffbeb; border-color:#fde68a; }
+            .trx-ocr-box .trx-ocr-alerta { color:#b45309; font-weight:700; }
 
             @keyframes destelloFila { 0%,100% { background-color: transparent; } 35% { background-color: rgba(16,185,129,.18); } }
             .reservas-soft tr.fila-nueva > td { animation: destelloFila 1.5s ease; }
@@ -553,6 +561,24 @@
                                 @else
                                     <span class="sub fst-italic">Sin soporte</span>
                                 @endif
+                                {{-- Lectura automática del comprobante vs. lo registrado --}}
+                                @php
+                                    $ocrLec = $conSoporte ? $trx->lectura_comprobante : null;
+                                    $ocrAlertas = $ocrLec ? $trx->alertasLectura() : [];
+                                @endphp
+                                @if(is_array($ocrLec) && !empty($ocrLec['ok']))
+                                    <div class="mt-1">
+                                        @if($ocrAlertas)
+                                            <span class="trx-ocr-badge is-warn" title="{{ implode(' ', $ocrAlertas) }}">
+                                                <i class="bi bi-exclamation-triangle-fill"></i> {{ count($ocrAlertas) }} diferencia{{ count($ocrAlertas) > 1 ? 's' : '' }}
+                                            </span>
+                                        @else
+                                            <span class="trx-ocr-badge is-ok" title="Valor, entidad y destinatario del comprobante coinciden con lo registrado">
+                                                <i class="bi bi-check-circle-fill"></i> Coincide
+                                            </span>
+                                        @endif
+                                    </div>
+                                @endif
                             </td>
 
                             <td class="text-end">
@@ -718,6 +744,27 @@
                                     Reserva <b>#{{ $trx->reserva->codigo_reserva ?? $trx->id_rsv_reservas ?? 'S/R' }}</b>
                                     @if(data_get($trx, 'reserva.inmueble.name')) · {{ data_get($trx, 'reserva.inmueble.name') }} @endif
                                 </div>
+                                {{-- Lo que se leyó del comprobante al subirlo (OCR), para comparar antes de aprobar --}}
+                                @php $lecM = $trx->lectura_comprobante; $alM = is_array($lecM) ? $trx->alertasLectura() : []; @endphp
+                                @if(is_array($lecM) && !empty($lecM['ok']))
+                                    <div class="trx-ocr-box mb-2 {{ $alM ? 'is-warn' : 'is-ok' }}">
+                                        <div class="fw-bold mb-1"><i class="bi bi-magic me-1"></i>Leído del comprobante</div>
+                                        <div>
+                                            @if(!empty($lecM['valor'])) <b>Valor:</b> ${{ number_format((float) $lecM['valor'], 0, ',', '.') }} · @endif
+                                            @if(!empty($lecM['fecha'])) <b>Fecha:</b> {{ \Carbon\Carbon::parse($lecM['fecha'])->format('d/m/Y') }} · @endif
+                                            @if(!empty($lecM['entidad'])) <b>Entidad:</b> {{ $lecM['entidad'] }} · @endif
+                                            @if(!empty($lecM['referencia'])) <b>Ref:</b> {{ $lecM['referencia'] }} · @endif
+                                            @if(!empty($lecM['cedula'])) <b>C.C. pagador:</b> {{ $lecM['cedula'] }} · @endif
+                                            <b>Destinatario:</b> {{ ($lecM['destinatario_ok'] ?? null) === true ? 'la Asociación ✓' : 'no identificado' }}
+                                        </div>
+                                        @foreach($alM as $al)
+                                            <div class="trx-ocr-alerta"><i class="bi bi-exclamation-triangle-fill me-1"></i>{{ $al }}</div>
+                                        @endforeach
+                                        <div class="sub mt-1">Lectura automática: puede tener errores. Verifica siempre con la imagen del soporte.</div>
+                                    </div>
+                                @elseif(is_array($lecM))
+                                    <div class="trx-ocr-box mb-2"><i class="bi bi-info-circle me-1"></i>No se pudo leer el comprobante automáticamente: revísalo con la imagen.</div>
+                                @endif
                                 <div class="row g-2">
                                     <div class="col-6">
                                         <label class="form-label">Monto <span class="text-danger">*</span></label>

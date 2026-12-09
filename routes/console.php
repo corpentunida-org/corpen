@@ -16,6 +16,12 @@ Schedule::command('reservas:cancelar-vencidas')->daily();
 // por correo (ver CancelarReservasSinPago). Idempotente: correrlo de nuevo no repite nada.
 Schedule::command('rsv:cancelar-sin-pago')->hourly()->withoutOverlapping();
 
+// Rsv · encuestas de satisfacción (ver EncuestaService). Orden: vencer → recordar → enviar, para
+// no recordar una que vence hoy. Idempotentes: si un día no corren, al siguiente se ponen al día.
+Schedule::command('rsv:vencer-encuestas')->dailyAt('08:50')->timezone('America/Bogota')->withoutOverlapping();
+Schedule::command('rsv:recordar-encuestas')->dailyAt('09:00')->timezone('America/Bogota')->withoutOverlapping();
+Schedule::command('rsv:enviar-encuestas')->dailyAt('09:10')->timezone('America/Bogota')->withoutOverlapping();
+
 // Corre solo: Cloud Scheduler llama a /internal/schedule-run cada minuto (ver
 // SchedulerRunController), que dispara `php artisan schedule:run` en el servidor. Las alertas
 // de contratos (sgrh.contrato.alertas) no dependen de este comando — calculan "vencido" en vivo.

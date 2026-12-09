@@ -15,7 +15,12 @@ RUN apt-get update -y && apt-get install -y \
   libfreetype6-dev \
   libzip-dev \
   libicu-dev \
-  zlib1g-dev
+  zlib1g-dev \
+  tesseract-ocr \
+  tesseract-ocr-spa \
+  poppler-utils
+# tesseract-ocr(-spa) + poppler-utils: lectura automática de comprobantes de pago en Rsv
+# (App\Services\Rsv\LectorComprobante). Sin ellos la app funciona, solo sin esa lectura.
 
 # Instalar extensiones de PHP
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \

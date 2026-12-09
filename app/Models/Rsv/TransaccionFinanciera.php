@@ -23,11 +23,43 @@ class TransaccionFinanciera extends Model
         'metodo_pago',
         'referencia_externa',
         'soporte_pago',
+        'lectura_comprobante',
     ];
 
     protected $casts = [
-        'monto' => 'decimal:2',
+        'monto'               => 'decimal:2',
+        'lectura_comprobante' => 'array',
     ];
+
+    /**
+     * Diferencias entre lo que dice el comprobante (lectura OCR) y lo registrado.
+     * Lista de textos para quien valida; vacía si coincide o si no hubo lectura.
+     * Un dato que el OCR no pudo leer NO genera alerta (no es lo mismo que "no coincide").
+     */
+    public function alertasLectura(): array
+    {
+        $l = $this->lectura_comprobante;
+        if (!is_array($l) || empty($l['ok'])) return [];
+
+        $alertas = [];
+        if (!empty($l['valor']) && abs((float) $l['valor'] - (float) $this->monto) >= 1) {
+            $alertas[] = 'El comprobante dice $' . number_format((float) $l['valor'], 0, ',', '.')
+                . ' y se registró $' . number_format((float) $this->monto, 0, ',', '.') . '.';
+        }
+        $clave = fn ($s) => preg_replace('/[^a-z]/', '', strtr(mb_strtolower((string) $s),
+            ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n']));
+        $nomPasarela = optional($this->pasarela)->nombre;
+        if (!empty($l['entidad']) && $nomPasarela && $clave($l['entidad']) !== $clave($nomPasarela)) {
+            $alertas[] = 'El comprobante es de ' . $l['entidad'] . ' y se registró como ' . $nomPasarela . '.';
+        }
+        if (!empty($l['fecha']) && $l['fecha'] > now()->toDateString()) {
+            $alertas[] = 'La fecha del comprobante (' . \Carbon\Carbon::parse($l['fecha'])->format('d/m/Y') . ') es futura.';
+        }
+        if (($l['destinatario_ok'] ?? null) !== true) {
+            $alertas[] = 'No aparece la Asociación como destinataria en el comprobante.';
+        }
+        return $alertas;
+    }
 
     /**
      * Genera la URL de acceso al soporte de pago.

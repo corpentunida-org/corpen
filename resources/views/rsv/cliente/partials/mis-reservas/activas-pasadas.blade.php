@@ -338,6 +338,9 @@
             .ap-icon-btn.ap-pdf-btn:hover { background:#fef2f2; border-color:#fecaca; color:#b91c1c; }
             .ap-chevron { color:var(--ink-4); font-size:12px; transition:transform .15s, color .15s; }
             .ap-res-row:hover .ap-chevron { transform:translateX(3px); color:var(--accent); }
+            .reservas-soft .ap-gestionar { white-space:nowrap; cursor:pointer; }
+            .reservas-soft .ap-gestionar .ap-chevron { font-size:10px; color:inherit; }
+            .ap-res-row:hover .ap-gestionar { color:var(--accent); border-color:var(--accent-bd); background:var(--accent-bg); }
 
             .ap-dot-indicator { width:6px; height:6px; border-radius:50%; display:inline-block; }
 
@@ -621,6 +624,17 @@
 
                     <span class="pill pill-{{ $pillVista }}">{{ $stVista }}</span>
 
+                    {{-- Encuesta de satisfacción pendiente de esta estadía --}}
+                    @php $encR = $r->encuesta; @endphp
+                    @if($encR && $encR->estaAbierta())
+                        <a href="{{ route('rsv.cliente.encuesta.mostrar', $encR) }}"
+                           onclick="event.stopPropagation();"
+                           class="btn-mini btn-mini-accent text-decoration-none"
+                           title="Califica tu estadía (hasta el {{ $encR->vence_at->format('d/m/Y') }})">
+                            <i class="bi bi-star-fill"></i> <span class="d-none d-sm-inline">Calificar mi estadía</span>
+                        </a>
+                    @endif
+
                     {{-- Descarga directa del comprobante PDF oficial --}}
                     <a href="{{ $urlPdfReserva }}"
                        target="_blank"
@@ -641,7 +655,10 @@
                         <i class="bi {{ $sel ? 'bi-pin-fill text-success' : 'bi-pin-angle' }}"></i>
                     </button>
 
-                    <i class="bi bi-chevron-right ap-chevron"></i>
+                    {{-- Abre el expediente (el clic lo maneja la fila con data-bs-toggle="modal") --}}
+                    <span class="btn-mini ap-gestionar" role="button" title="Gestionar la reserva #{{ $r->codigo_reserva }}">
+                        <i class="bi bi-gear"></i> Gestionar <i class="bi bi-chevron-right ap-chevron"></i>
+                    </span>
                 </div>
             </div>
 
@@ -1038,7 +1055,7 @@
                                     <div class="ap-sop-offline js-sop-offline d-none" data-reserva-id="{{ $r->id }}">
                                         <div class="js-sop-oferta">
                                             <div class="mb-2"><i class="bi bi-moon-stars me-1"></i>
-                                                En este momento <strong>no hay agentes en línea</strong>. ¿Deseas crear un ticket de soporte? Nuestro equipo lo atenderá y te contactará.
+                                                <span class="js-sop-offmsg">En este momento <strong>no hay agentes en línea</strong>. ¿Deseas crear un ticket de soporte? Nuestro equipo lo atenderá y te contactará.</span>
                                             </div>
                                             <button type="button" class="btn btn-sm btn-primary js-sop-abrir-ticket" style="font-size:11px;">
                                                 <i class="bi bi-ticket-perforated me-1"></i> Sí, crear ticket de soporte
@@ -1048,8 +1065,10 @@
                                               action="{{ route('rsv.cliente.soporte.ticket') }}">
                                             @csrf
                                             <input type="hidden" name="id_rsv_reservas" value="{{ $r->id }}">
+                                            @include('rsv.cliente.partials.chat._motivo_select')
                                             <label class="form-label mb-1" style="font-size:11px; font-weight:700;">¿Qué necesitas? (reserva #{{ $r->codigo_reserva }})</label>
-                                            <textarea name="descripcion" class="form-control form-control-sm mb-2" rows="4" minlength="10" maxlength="2000" required
+                                            <textarea name="descripcion" class="form-control form-control-sm mb-2" rows="4" minlength="10" maxlength="2000" required data-motivo-detalle
+                                                      data-placeholder-base="Describe el problema o la solicitud con el mayor detalle posible."
                                                       style="font-size:11.5px;" placeholder="Describe el problema o la solicitud con el mayor detalle posible."></textarea>
                                             <label class="form-label mb-1" style="font-size:11px;">Adjunto (opcional · PDF, JPG o PNG, máx. 10 MB)</label>
                                             <input type="file" name="adjunto" class="form-control form-control-sm mb-2" accept=".pdf,.jpg,.jpeg,.png" style="font-size:11px;">
@@ -1088,6 +1107,9 @@
                                             </div>
                                         </form>
                                     @endif
+
+                                    {{-- WhatsApp: agentes del inmueble en horario; fuera de horario abre el ticket de este expediente --}}
+                                    @include('rsv.cliente.partials.chat._whatsapp', ['waReserva' => $r, 'waTicketInline' => false])
                                 </div>
 
                                 {{-- TAB 5: CALIFICACIÓN (REVIEW) --}}
@@ -1644,22 +1666,33 @@
 
         // ── SOPORTE: agente en línea → chat; sin agente → ofrecer ticket (plataforma Soportes) ──
         var SOP_URL_ESTADO = @json(route('rsv.cliente.soporte.estado'));
-        function sopPintar(resId, enLinea, n) {
+        function sopPintar(resId, enLinea, n, j) {
+            j = j || {};
             var pane = document.getElementById('exp-mensajes-' + resId);
             if (!pane) return;
             var dot = pane.querySelector('.js-sop-dot'), txt = pane.querySelector('.js-sop-txt');
             var chat = pane.querySelector('.js-sop-chat'), off = pane.querySelector('.js-sop-offline');
+            var offMsg = pane.querySelector('.js-sop-offmsg');
             if (dot) dot.className = 'ap-sop-dot js-sop-dot ' + (enLinea ? 'on' : 'off');
             if (txt) txt.textContent = enLinea
                 ? (n > 1 ? n + ' agentes en línea · escríbenos' : 'Agente en línea · escríbenos')
-                : 'Sin agentes en línea en este momento';
+                : (j.en_horario === false ? 'Fuera del horario de atención por chat' : 'Sin agentes en línea en este momento');
+            if (offMsg && j.horario) offMsg.innerHTML = j.en_horario === false
+                ? 'Nuestro horario de atención por chat es <strong>' + j.horario + '</strong>. ¿Deseas crear un ticket de soporte? Lo atenderemos el siguiente día hábil.'
+                : 'En este momento <strong>no hay agentes disponibles</strong>. ¿Deseas crear un ticket de soporte? Nuestro equipo lo atenderá y te contactará.';
             if (chat) chat.classList.toggle('d-none', !enLinea);
-            if (off) off.classList.toggle('d-none', !!enLinea);
+            if (off) off.classList.toggle('d-none', !!enLinea && off.getAttribute('data-forzado') !== '1');
+            // WhatsApp: agentes solo en horario; fuera de horario, invitación a ticket
+            if (typeof j.en_horario === 'boolean') {
+                var waOn = pane.querySelector('.js-sop-wa-on'), waOff = pane.querySelector('.js-sop-wa-off');
+                if (waOn) waOn.classList.toggle('d-none', !j.en_horario);
+                if (waOff) waOff.classList.toggle('d-none', j.en_horario);
+            }
         }
         function sopConsultar(resId) {
-            return fetch(SOP_URL_ESTADO, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+            return fetch(SOP_URL_ESTADO + '?reserva=' + encodeURIComponent(resId), { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(function (r) { return r.json(); })
-                .then(function (j) { sopPintar(resId, !!j.en_linea, j.agentes || 0); apdbg('Soporte #' + resId + ': ' + (j.en_linea ? j.agentes + ' agente(s) en línea' : 'sin agentes'), 'info'); })
+                .then(function (j) { sopPintar(resId, !!j.en_linea, j.agentes || 0, j); apdbg('Soporte #' + resId + ': ' + (j.en_linea ? (j.canal || '') + ' · ' + j.agentes + ' agente(s) en línea' : 'sin agentes') + ' · horario=' + j.en_horario, 'info'); })
                 .catch(function () { sopPintar(resId, false, 0); });
         }
         document.addEventListener('shown.bs.tab', function (e) {
@@ -1680,9 +1713,24 @@
 
         document.addEventListener('click', function (e) {
             var t = e.target; if (!t || !t.closest) return;
+            // WhatsApp fuera de horario → abre directamente el formulario de ticket de esta reserva
+            var waTk = t.closest('.js-sop-wa-ticket');
+            if (waTk) {
+                var paneW = waTk.closest('.tab-pane');
+                var boxW = paneW ? paneW.querySelector('.js-sop-offline') : null;
+                if (!boxW) return;
+                boxW.setAttribute('data-forzado', '1');
+                boxW.classList.remove('d-none');
+                boxW.querySelector('.js-sop-oferta').classList.add('d-none');
+                boxW.querySelector('.js-sop-ticket-form').classList.remove('d-none');
+                try { boxW.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (eS) {}
+                boxW.querySelector('textarea[name="descripcion"]').focus();
+                return;
+            }
             var ab = t.closest('.js-sop-abrir-ticket'), ca = t.closest('.js-sop-cancelar-ticket');
             if (!ab && !ca) return;
             var box = t.closest('.js-sop-offline');
+            if (ca) box.removeAttribute('data-forzado');
             box.querySelector('.js-sop-oferta').classList.toggle('d-none', !!ab);
             box.querySelector('.js-sop-ticket-form').classList.toggle('d-none', !ab);
             if (ab) box.querySelector('textarea[name="descripcion"]').focus();
@@ -1811,7 +1859,7 @@
 
                 apdbg('Error al guardar (' + tipo + ' en #' + cod + ') · HTTP ' + res.status + ' (' + res.ms + 'ms)', 'err');
                 // El agente se desconectó entre la verificación y el envío: pasar a la oferta de ticket
-                if (tipo === 'mensaje' && j.sin_agente) sopPintar(resId, false, 0);
+                if (tipo === 'mensaje' && j.sin_agente) { sopPintar(resId, false, 0); sopConsultar(resId); }
                 var listaErrores = [];
                 if (j.errors && typeof j.errors === 'object') {
                     Object.keys(j.errors).forEach(function (campo) {

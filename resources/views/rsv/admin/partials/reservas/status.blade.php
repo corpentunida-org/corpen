@@ -195,6 +195,7 @@
                     'id'       => $s->id,
                     'name'     => (string) $s->name,
                     'color'    => (string) ($s->color_hex ?: '#a3cfb6'),
+                    'libera'   => \App\Models\Rsv\Status::liberaFechas($s->id),
                     'cnt'      => (int) ($s->reservas_count ?? 0),
                     'cntTotal' => (int) ($stTotalesGlobales[$s->id] ?? 0),
                 ];
@@ -314,6 +315,7 @@
                 <tr>
                     <th>Estado</th>
                     <th>Color</th>
+                    <th title="Si las reservas en este estado ocupan o dejan libres las fechas del inmueble">Fechas del inmueble</th>
                     <th class="text-center">{{ $stGlobal ? 'Reservas' : 'Reservas (este inmueble)' }}</th>
                     <th class="text-center" style="width: 110px;">·</th>
                 </tr>
@@ -325,6 +327,13 @@
                             <span class="st-dot" style="background: {{ $s['color'] }};"></span> {{ $s['name'] }}
                         </td>
                         <td class="sub">{{ $s['color'] }}</td>
+                        <td>
+                            @if($s['libera'])
+                                <span class="ctx-chip" style="color:#0369a1; background:#f0f9ff; border-color:#bae6fd;" title="Las reservas en este estado NO ocupan el inmueble: sus fechas quedan disponibles"><i class="bi bi-unlock"></i> Libera</span>
+                            @else
+                                <span class="ctx-chip" style="color:#92400e; background:#fffbeb; border-color:#fde68a;" title="Las reservas en este estado ocupan el inmueble"><i class="bi bi-lock"></i> Ocupa</span>
+                            @endif
+                        </td>
                         <td class="text-center">{{ $s['cnt'] }}</td>
                         <td class="text-center">
                             @if($stUpdate)
@@ -344,7 +353,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="4" class="text-center py-3" style="font-size: 8.5px; color: #b3bcc7;">
+                        <td colspan="5" class="text-center py-3" style="font-size: 8.5px; color: #b3bcc7;">
                             <i class="bi bi-flag me-1"></i> Sin estados definidos aún.
                         </td>
                     </tr>
@@ -360,6 +369,7 @@
                         Reservas sin estado asignado
                     </td>
                     <td></td>
+                    <td></td>
                     <td class="text-center">{{ $stSinEstado }}</td>
                     <td></td>
                 </tr>
@@ -369,6 +379,7 @@
                         <i class="bi bi-calculator me-1" style="font-size: 8px;"></i>
                         TOTAL · {{ $stItems->count() }} estado(s)
                     </td>
+                    <td></td>
                     <td></td>
                     <td class="text-center" style="color: var(--accent);">{{ $stTotalReservas }}</td>
                     <td></td>
@@ -400,6 +411,14 @@
                     <div class="mb-0">
                         <label class="form-label">Color (dot en tablas y calendario)</label>
                         <input type="color" class="form-control form-control-color form-control-sm w-100" name="color_hex" value="#a3cfb6">
+                    </div>
+                    <div class="form-check mt-2 mb-0">
+                        <input type="hidden" name="libera_fechas" value="0">
+                        <input class="form-check-input" type="checkbox" name="libera_fechas" value="1" id="stLiberaNuevo">
+                        <label class="form-check-label" for="stLiberaNuevo" style="font-size:10px;">
+                            Libera las fechas del inmueble
+                            <span class="d-block" style="font-size:9px; color:#94a3b8;">Márcalo solo si la reserva deja de usar el apartamento (p. ej. Cancelada). Sin marcar, el estado ocupa las fechas.</span>
+                        </label>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -436,6 +455,14 @@
                         <div class="mb-0">
                             <label class="form-label">Color</label>
                             <input type="color" class="form-control form-control-color form-control-sm w-100" name="color_hex" value="{{ $s['color'] }}">
+                        </div>
+                        <div class="form-check mt-2 mb-0">
+                            <input type="hidden" name="libera_fechas" value="0">
+                            <input class="form-check-input" type="checkbox" name="libera_fechas" value="1" id="stLibera-{{ $s['id'] }}" {{ $s['libera'] ? 'checked' : '' }}>
+                            <label class="form-check-label" for="stLibera-{{ $s['id'] }}" style="font-size:10px;">
+                                Libera las fechas del inmueble
+                                <span class="d-block" style="font-size:9px; color:#94a3b8;">Las reservas en este estado dejan el apartamento disponible para otras. Afecta a {{ $s['cntTotal'] }} reserva(s) existente(s).</span>
+                            </label>
                         </div>
                     </div>
                     <div class="modal-footer">

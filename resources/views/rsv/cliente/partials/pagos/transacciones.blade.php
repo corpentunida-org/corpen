@@ -393,6 +393,11 @@
             .pg-tx-dbg-line { white-space:pre-wrap; word-break:break-word; padding:2px 0; border-bottom:1px dashed #1e293b; }
             .pg-tx-dbg-time { color:#64748b; margin-right:4px; }
             .pg-tx-dbg-info { color:#93c5fd; } .pg-tx-dbg-ok { color:#86efac; } .pg-tx-dbg-warn { color:#fde68a; } .pg-tx-dbg-err { color:#fca5a5; } .pg-tx-dbg-net { color:#c4b5fd; } .pg-tx-dbg-ev { color:#f9a8d4; }
+            /* Lectura automática del comprobante */
+            .pt-ocr-info { margin-top:6px; padding:6px 9px; border-radius:8px; font-size:9px; line-height:1.5; border:1px solid var(--grid, #e5e7eb); background:#f8fafc; color:#334155; }
+            .pt-ocr-info.is-ok { background:#f0fdf4; border-color:#bbf7d0; color:#14532d; }
+            .pt-ocr-info.is-warn { background:#fffbeb; border-color:#fde68a; color:#78350f; }
+            .pt-ocr-info .pt-ocr-nota { color:#92400e; font-weight:600; }
         </style>
 
         {{-- CABECERA + CHIPS DE ESTADO CON CONTEO REAL + SELECTOR DE RESERVA + BUSCADOR + BOTÓN REGISTRAR PAGO --}}
@@ -565,7 +570,8 @@
                     </div>
                 </div>
 
-                <form id="cliPagoForm" action="{{ $rutaPago }}" method="POST" enctype="multipart/form-data">
+                <form id="cliPagoForm" action="{{ $rutaPago }}" method="POST" enctype="multipart/form-data"
+                      data-ocr-url="{{ \Illuminate\Support\Facades\Route::has('rsv.cliente.pagos.leer-comprobante') ? route('rsv.cliente.pagos.leer-comprobante') : '' }}">
                     @csrf
                     <input type="hidden" name="_ajax" value="1">
                     <input type="hidden" name="id_user" value="{{ $uid }}">
@@ -706,6 +712,8 @@
                                     </div>
                                 </div>
                             </div>
+                            {{-- Resultado de la lectura automática del comprobante (OCR) --}}
+                            <div id="ptOcrInfo" class="pt-ocr-info d-none" aria-live="polite"></div>
                         </div>
 
                         <div class="col-12 col-md-3 mt-2">
@@ -1133,6 +1141,75 @@
         dz.setAttribute('data-preview-title', nombreMostrar);
 
         pgtxdbg('Soporte cargado vía ' + origen + ': "' + nombreMostrar + '" (' + formatBytes(file.size) + ')', 'ok');
+        leerComprobanteOcr(file);
+    }
+
+    // ═══ LECTURA AUTOMÁTICA DEL COMPROBANTE (OCR en el servidor) ═══
+    // Precarga monto, canal y referencia; muestra fecha/cédula/destinatario. El asociado revisa antes de enviar.
+    var ocrSecuencia = 0;
+    function ocrInfo(html, clase) {
+        var box = document.getElementById('ptOcrInfo');
+        if (!box) return;
+        if (!html) { box.className = 'pt-ocr-info d-none'; box.innerHTML = ''; return; }
+        box.className = 'pt-ocr-info ' + (clase || '');
+        box.innerHTML = html;
+    }
+    function leerComprobanteOcr(file) {
+        var form = document.getElementById('cliPagoForm');
+        var url = form ? form.getAttribute('data-ocr-url') : '';
+        if (!url || !file) return;
+        var miTurno = ++ocrSecuencia;
+        ocrInfo('<i class="bi bi-hourglass-split me-1"></i> Leyendo el comprobante…', 'is-loading');
+
+        var fd = new FormData();
+        fd.append('soporte_pago', file);
+        var tok = (form.querySelector('input[name="_token"]') || {}).value
+            || (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+
+        fetch(url, { method: 'POST', body: fd, headers: { 'X-CSRF-TOKEN': tok, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+            .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+            .then(function (d) {
+                if (miTurno !== ocrSecuencia) return; // llegó otro archivo mientras tanto
+                if (!d || !d.ok) {
+                    ocrInfo('<i class="bi bi-info-circle me-1"></i> No pudimos leer el comprobante automáticamente. Llena los datos a mano.', 'is-warn');
+                    return;
+                }
+                var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+                var fmtCop = function (v) { return '$' + Number(v).toLocaleString('es-CO', { maximumFractionDigits: 0 }); };
+                var cambios = [];
+
+                var inMonto = document.getElementById('ptInputMonto');
+                if (d.valor && inMonto) {
+                    var antes = parseFloat(inMonto.value || '0') || 0;
+                    inMonto.value = d.valor;
+                    inMonto.dispatchEvent(new Event('input', { bubbles: true }));
+                    if (Math.round(antes) !== Math.round(d.valor)) cambios.push('monto ' + fmtCop(antes) + ' → ' + fmtCop(d.valor));
+                }
+                var selPas = document.getElementById('ptSelectPasarela');
+                if (d.id_pasarela && selPas && !selPas.value) {
+                    selPas.value = String(d.id_pasarela);
+                    selPas.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                var inRef = form.querySelector('[name="referencia_externa"]');
+                if (d.referencia && inRef && !inRef.value) inRef.value = d.referencia;
+
+                var partes = [];
+                if (d.valor)      partes.push('<b>Valor:</b> ' + fmtCop(d.valor));
+                if (d.fecha)      partes.push('<b>Fecha:</b> ' + esc(d.fecha.split('-').reverse().join('/')));
+                if (d.entidad)    partes.push('<b>Entidad:</b> ' + esc(d.entidad));
+                if (d.referencia) partes.push('<b>Ref:</b> ' + esc(d.referencia));
+                if (d.cedula)     partes.push('<b>C.C. pagador:</b> ' + esc(d.cedula));
+                var html = '<i class="bi bi-magic me-1"></i> <b>Leído del comprobante</b> (revisa antes de enviar): ' + partes.join(' · ');
+                if (cambios.length) html += '<br><span class="pt-ocr-nota">Ajustamos el ' + cambios.join(', ') + ' según el comprobante.</span>';
+                if (d.destinatario_ok !== true) html += '<br><span class="pt-ocr-nota">No encontramos el nombre de la Asociación como destinatario: verifica que el pago sea a la cuenta correcta.</span>';
+                ocrInfo(html, 'is-ok');
+                pgtxdbg('OCR comprobante: ' + JSON.stringify(d), 'ok');
+            })
+            .catch(function (e) {
+                if (miTurno !== ocrSecuencia) return;
+                ocrInfo('<i class="bi bi-info-circle me-1"></i> No pudimos leer el comprobante automáticamente. Llena los datos a mano.', 'is-warn');
+                pgtxdbg('OCR comprobante falló: ' + e, 'warn');
+            });
     }
 
     function limpiarArchivoSeleccionado(revocarUrl) {
@@ -1153,6 +1230,8 @@
         if (emp) emp.classList.remove('d-none');
         if (prv) prv.classList.add('d-none');
         if (thb) thb.innerHTML = '';
+        ocrSecuencia++; // descarta una lectura en curso
+        ocrInfo('');
     }
 
     function abrirModalVistaPrevia(url, tipo, titulo) {

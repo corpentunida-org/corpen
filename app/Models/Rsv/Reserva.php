@@ -24,6 +24,7 @@ class Reserva extends Model
         'monto_total',
         'id_rsv_origen_reservas',
         'comentario_reserva',
+        'id_rsv_reserva_origen',
     ];
 
     protected $casts = [
@@ -46,6 +47,18 @@ class Reserva extends Model
     public function status(): BelongsTo
     {
         return $this->belongsTo(Status::class, 'id_rsv_statuses');
+    }
+
+    /** Reasignación: la reserva original ("Re asignada") de la que viene esta. */
+    public function reservaOrigen(): BelongsTo
+    {
+        return $this->belongsTo(Reserva::class, 'id_rsv_reserva_origen')->withTrashed();
+    }
+
+    /** Reasignación: reservas nuevas (otro titular) creadas a partir de esta. */
+    public function reasignadaA(): HasMany
+    {
+        return $this->hasMany(Reserva::class, 'id_rsv_reserva_origen');
     }
 
     public function origen(): BelongsTo
@@ -77,6 +90,17 @@ class Reserva extends Model
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class, 'id_rsv_reservas');
+    }
+
+    /** Encuesta de satisfacción de la estadía (una por reserva). */
+    public function encuesta(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Encuesta::class, 'id_rsv_reservas');
+    }
+
+    public function novedades(): HasMany
+    {
+        return $this->hasMany(Novedad::class, 'id_rsv_reservas');
     }
 
     public function historialEstados(): HasMany

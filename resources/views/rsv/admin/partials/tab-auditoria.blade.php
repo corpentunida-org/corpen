@@ -335,9 +335,8 @@
                             <div class="val" style="font-size: 9.5px;">Orígenes de Reserva</div>
                             <div class="sub"><code>rsv_origen_reservas</code> · {{ max(0, $cntOrigenes) }} registro(s)</div>
                         </div>
-                        <button type="button" class="aud-mini-btn js-aud-go-cat" data-cat="origenes">
-                            <i class="bi bi-gear"></i> Configurar
-                        </button>
+                        {{-- Sin pestaña de configuración: entidad cerrada, los orígenes los asigna el sistema --}}
+                        <span class="text-muted" style="font-size:8.5px;">Asignados por el sistema</span>
                     </div>
 
                     <div class="aud-cat-row">
@@ -622,7 +621,6 @@
     function irACatalogoMaestro(tipo) {
         var esGlobal = !!document.getElementById('globalAdminTabs');
         var mapa = {
-            origenes:  esGlobal ? ['#global-reservas', '#res-sub-origenes']    : ['#reservas', '#single-res-sub-origenes'],
             estados:   esGlobal ? ['#global-reservas', '#res-sub-status']      : ['#reservas', '#single-res-sub-status'],
             pasarelas: esGlobal ? ['#global-finanzas', '#fin-sub-pasarelas']   : ['#finanzas', '#single-fin-sub-pasarelas']
         };

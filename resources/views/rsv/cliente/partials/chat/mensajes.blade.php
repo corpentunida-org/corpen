@@ -28,7 +28,7 @@
         $misReservas = collect();
         if ($uid) {
             try {
-                $misReservas = \App\Models\Rsv\Reserva::with(['inmueble:id,name,city', 'status'])
+                $misReservas = \App\Models\Rsv\Reserva::with(['inmueble:id,name,city,whatsapp_agentes', 'status'])
                     ->where('id_user', $uid)
                     ->orderByDesc('created_at')
                     ->get();
@@ -44,7 +44,7 @@
             $reserva = $misReservas->firstWhere('id', (int) $rid);
             if (!$reserva && $uid) {
                 try {
-                    $reserva = \App\Models\Rsv\Reserva::with(['inmueble:id,name,city', 'status'])
+                    $reserva = \App\Models\Rsv\Reserva::with(['inmueble:id,name,city,whatsapp_agentes', 'status'])
                         ->where('id_user', $uid)
                         ->find((int) $rid);
                 } catch (\Throwable $e) {}
@@ -408,6 +408,9 @@
                     <i class="bi bi-exclamation-triangle me-1"></i> Ruta de envío de mensajes no configurada.
                 </div>
             @endif
+
+            {{-- WhatsApp: agentes del inmueble en horario; fuera de horario, ticket aquí mismo --}}
+            @include('rsv.cliente.partials.chat._whatsapp', ['waReserva' => $reserva, 'waTicketInline' => true])
         @endif
 
     </div>

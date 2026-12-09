@@ -250,8 +250,10 @@
                         <input type="file" name="adjunto" class="form-control form-control-sm" accept=".pdf,.jpg,.jpeg,.png" style="font-size:11px;">
                     </div>
                     <div class="col-12">
+                        @include('rsv.cliente.partials.chat._motivo_select')
                         <label class="form-label mb-1" style="font-size:11px; font-weight:700;">¿Qué necesitas?</label>
-                        <textarea name="descripcion" class="form-control form-control-sm" rows="4" minlength="10" maxlength="2000" required
+                        <textarea name="descripcion" class="form-control form-control-sm" rows="4" minlength="10" maxlength="2000" required data-motivo-detalle
+                                  data-placeholder-base="Describe el problema o la solicitud con el mayor detalle posible."
                                   style="font-size:11.5px;" placeholder="Describe el problema o la solicitud con el mayor detalle posible."></textarea>
                     </div>
                 </div>

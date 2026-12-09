@@ -158,8 +158,13 @@
     }
     .reservas-soft .fchip .cnt {
         font-weight: 700; font-variant-numeric: tabular-nums;
-        font-size: 7.5px; opacity: .75; margin-left: 2px;
+        font-size: 8.5px; margin-left: 4px; padding: 0 6px; border-radius: 8px;
+        background: #eef2f6; color: #475569;
     }
+    .reservas-soft .fchip.active .cnt { background: var(--accent); color: #fff; }
+    /* Categorías generales: mismas del portal del asociado (punto de color + conteo) */
+    .reservas-soft .fchip { font-size: 10px; padding: 3px 10px; display: inline-flex; align-items: center; }
+    .reservas-soft .fchip .fdot { width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; flex-shrink: 0; }
 
     .reservas-soft .xls-search {
         font-size: 9px; color: var(--ink-2); background: #fff;
@@ -631,8 +636,22 @@
     // ─── 2 · Dataset completo del contexto ──────────────────────────
     $dsLimit = 2000;
 
-    $dsMap = function ($r) {
+    // Categoría general (igual que el portal del asociado): "Pendiente" se parte según el soporte
+    // de pago — subir (sin soporte válido) / valida (soporte cargado, contabilidad no lo aprueba).
+    // El estado en BD no cambia. Clave = "<id estado>" o "<id estado>-subir|-valida".
+    $dsSubPendiente = function ($r) {
+        if (!str_contains(mb_strtolower((string) (optional($r->status)->name ?? '')), 'pendien')) return null;
+        $txs = $r->relationLoaded('transacciones') ? $r->transacciones : collect();
+        $conSoporte = $txs->filter(fn ($tx) => method_exists($tx, 'esSoporteValido') ? $tx->esSoporteValido() : !empty($tx->url_soporte_pago));
+        if ($conSoporte->isEmpty()) return 'subir';
+        return $conSoporte->contains(fn ($tx) => str_contains(mb_strtolower((string) $tx->estado_pago), 'aprob')) ? null : 'valida';
+    };
+
+    $dsMap = function ($r) use ($dsSubPendiente) {
+        $sub = $dsSubPendiente($r);
         return [
+            'id'     => (int) $r->id,
+            'k'      => (string) $r->id_rsv_statuses . ($sub ? '-' . $sub : ''),
             'codigo' => (string) ($r->codigo_reserva ?? ''),
             'uname'  => (string) (optional($r->user)->name ?? 'Sin asignar'),
             'umail'  => (string) (optional($r->user)->email ?? ''),
@@ -658,7 +677,7 @@
                 $dsQ->where('id_rsv_catalogo_inmueble', $xlsInmId);
             }
             $dsTotalContexto = (clone $dsQ)->count();
-            $dsCol = $dsQ->with(['user', 'inmueble', 'status'])
+            $dsCol = $dsQ->with(['user', 'inmueble', 'status', 'transacciones'])
                 ->orderBy('created_at', 'desc')
                 ->limit($dsLimit)
                 ->get()
@@ -974,9 +993,6 @@
                 <button type="button" class="rv-hero-btn-outline js-rv-go-subtab" data-sub="reservas">
                     <i class="bi bi-journal-check"></i> Gestionar Expedientes ({{ $dsTotalContexto }})
                 </button>
-                <button type="button" class="rv-hero-btn-outline js-rv-go-subtab" data-sub="huespedes">
-                    <i class="bi bi-people"></i> Huéspedes
-                </button>
                 <button type="button" class="rv-hero-btn-outline js-rv-go-subtab" data-sub="estados">
                     <i class="bi bi-flag"></i> Estados
                 </button>
@@ -1159,12 +1175,30 @@
     <span class="me-1" style="font-size: 7.5px; letter-spacing: .05em; color: #b3bcc7; font-weight: 600;">
         <i class="bi bi-funnel-fill me-1" style="font-size: 7.5px;"></i>ESTADO
     </span>
+    @php
+        // Categorías generales (mismas del portal del asociado), en el orden del catálogo
+        $dsConteoK = $dsCol->countBy('k');
+        $dsChips = collect();
+        foreach (($dsStatuses ?? collect())->sortBy('id') as $st) {
+            $col = preg_match('/^#[0-9a-fA-F]{6}$/', (string) ($st->color_hex ?? '')) ? $st->color_hex : '#64748b';
+            if (str_contains(mb_strtolower((string) $st->name), 'pendien')) {
+                $dsChips->push(['k' => $st->id . '-subir',  'n' => 'Pendiente subir pago',      'c' => $col]);
+                $dsChips->push(['k' => $st->id . '-valida', 'n' => 'Pendiente validación pago', 'c' => '#0ea5e9']);
+                // Pendiente con pago ya aprobado (falta confirmar): solo si existe alguna
+                if (($dsConteoK[(string) $st->id] ?? 0) > 0) {
+                    $dsChips->push(['k' => (string) $st->id, 'n' => $st->name . ' (pago aprobado)', 'c' => $col]);
+                }
+            } else {
+                $dsChips->push(['k' => (string) $st->id, 'n' => $st->name, 'c' => $col]);
+            }
+        }
+    @endphp
     <span class="fchip active" data-status="" role="button">
-        Todas <span class="cnt" id="cntTodas">({{ $dsCol->count() }})</span>
+        Todas <span class="cnt" id="cntTodas">{{ $dsCol->count() }}</span>
     </span>
-    @foreach(($dsStatuses ?? collect()) as $st)
-        <span class="fchip" data-status="{{ $st->id }}" role="button">
-            {{ $st->name }} <span class="cnt" data-cnt="{{ $st->id }}">(0)</span>
+    @foreach($dsChips as $ch)
+        <span class="fchip" data-status="{{ $ch['k'] }}" role="button">
+            <span class="fdot" style="background: {{ $ch['c'] }};"></span>{{ $ch['n'] }} <span class="cnt" data-cnt="{{ $ch['k'] }}">{{ $dsConteoK[$ch['k']] ?? 0 }}</span>
         </span>
     @endforeach
 </div>
@@ -1180,7 +1214,7 @@
                 <th class="sortable" data-sort="fi">Check-in <i class="bi bi-arrow-down-up s-ind"></i></th>
                 <th>Check-out</th><th class="text-center">N</th>
                 <th class="text-end sortable" data-sort="monto">Monto <i class="bi bi-arrow-down-up s-ind"></i></th>
-                <th>Estado</th><th class="text-center" style="width: 60px;">·</th>
+                <th>Estado</th><th class="text-center" style="width: 120px;">·</th>
             </tr>
         </thead>
         <tbody id="tbodyReservas">
@@ -1603,6 +1637,18 @@
             if (t.closest('#rvDbgClear')) { e.stopPropagation(); DBG.clear(); return; }
             if (t.closest('#rvDbgCopy')) { e.stopPropagation(); DBG.copy(); return; }
 
+            // "Gestionar" en una fila: el expediente carga la reserva por AJAX (su manejador de
+            // enlaces con reserva_id) y aquí solo se cambia a la sub-pestaña Reservas.
+            var btnGes = t.closest('.rv-gestionar');
+            if (btnGes && btnGes.closest('#rvRoot')) {
+                var destGes = document.querySelector('[data-bs-target="#res-sub-reservas"], [data-bs-target="#single-res-sub-reservas"]');
+                if (destGes) {
+                    dbgLog('info', 'Gestionar → expediente de la reserva (sub-pestaña Reservas)');
+                    if (window.bootstrap && window.bootstrap.Tab) { window.bootstrap.Tab.getOrCreateInstance(destGes).show(); } else { destGes.click(); }
+                }
+                return;
+            }
+
             // Navegación desde el Hero Banner / KPIs a las sub-pestañas de Reservas
             var btnSub = t.closest('.js-rv-go-subtab');
             if (btnSub && btnSub.closest('#rvRoot')) {
@@ -1610,7 +1656,6 @@
                 var sub = btnSub.getAttribute('data-sub') || 'reservas';
                 var mapaSub = {
                     reservas:  '[data-bs-target="#res-sub-reservas"], [data-bs-target="#single-res-sub-reservas"]',
-                    huespedes: '[data-bs-target="#res-sub-huespedes"], [data-bs-target="#single-res-sub-huespedes"]',
                     estados:   '[data-bs-target="#res-sub-status"], [data-bs-target="#single-res-sub-status"]'
                 };
                 var btnDest = document.querySelector(mapaSub[sub] || mapaSub.reservas);
@@ -1694,7 +1739,9 @@
         function statusNombre() {
             if (statusF === '') { return 'Todas'; }
             var chip = document.querySelector('.reservas-soft .fchip.active');
-            return chip ? chip.textContent.replace(/\(\d+\)/, '').trim() : ('#' + statusF);
+            var lbl = chip ? chip.cloneNode(true) : null;
+            if (lbl) { var c = lbl.querySelector('.cnt'); if (c) c.remove(); }
+            return lbl ? lbl.textContent.trim() : ('#' + statusF);
         }
 
         function limpiarOverlaysHuerfanos() {
@@ -1733,7 +1780,7 @@
                     var blob = (r.codigo + ' ' + r.uname + ' ' + r.umail + ' ' + r.unid + ' ' + r.inm + ' ' + (r.com || '')).toLowerCase();
                     if (blob.indexOf(term) === -1) return false;
                 }
-                if (statusF !== '' && String(r.st) !== String(statusF)) return false;
+                if (statusF !== '' && String(r.k) !== String(statusF)) return false;
                 var fi = midnight(r.fi);
                 if (dD) { if (!fi || fi.getTime() < dD.getTime()) return false; }
                 if (dH) { if (!fi || fi.getTime() > dH.getTime()) return false; }
@@ -1804,7 +1851,13 @@
                 h += ' <span class="badge bg-danger" style="font-size: 6.5px; padding: 1px 4px; vertical-align: middle; margin-left: 2px;">NO VIGENTE</span>';
             }
             h += '</td>';
-            h += '<td class="text-center"><button type="button" class="btn-mini rv-detail" data-cod="' + esc(r.codigo) + '" title="Ver detalle de la reserva">Detalle</button></td>';
+            h += '<td class="text-center text-nowrap"><button type="button" class="btn-mini rv-detail" data-cod="' + esc(r.codigo) + '" title="Ver detalle de la reserva">Detalle</button>';
+            if (r.id) {
+                // Abre el expediente (sub-pestaña Reservas) de esta reserva por AJAX, sin recargar
+                var pG = new URLSearchParams(window.location.search); pG.set('reserva_id', r.id);
+                h += ' <a class="btn-mini rv-gestionar" href="' + esc(window.location.pathname + '?' + pG.toString()) + '" title="Abrir el expediente: huéspedes, pagos, estados, chat">Gestionar</a>';
+            }
+            h += '</td>';
             h += '</tr>';
             return h;
         }
@@ -1846,15 +1899,15 @@
 
         function actualizarChips(base) {
             var chipTodas = document.getElementById('cntTodas');
-            if (chipTodas) { chipTodas.textContent = '(' + base.length + ')'; }
+            if (chipTodas) { chipTodas.textContent = base.length; }
             var porSt = {};
             base.forEach(function (r) {
-                var k = String(r.st == null ? '' : r.st);
+                var k = String(r.k == null ? '' : r.k);
                 porSt[k] = (porSt[k] || 0) + 1;
             });
             document.querySelectorAll('.reservas-soft .fchip .cnt[data-cnt]').forEach(function (el) {
                 var k = el.getAttribute('data-cnt');
-                el.textContent = '(' + (porSt[k] || 0) + ')';
+                el.textContent = (porSt[k] || 0);
             });
         }
 
@@ -3466,6 +3519,10 @@ function fallbackPostFragmento(detalle, nueva, payload) {
             inm:    String(nueva.inmueble || 'N/D'),
             st:     (payload && payload.id_rsv_statuses != null && payload.id_rsv_statuses !== '') ? payload.id_rsv_statuses : null,
             stn:    String(nueva.estado || 'Pendiente'),
+            // Recién creada: si es Pendiente aún no tiene soporte → "Pendiente subir pago"
+            k:      (function (st, n) { st = st == null ? '' : String(st); return /pendien/i.test(n) ? st + '-subir' : st; })(
+                        (payload && payload.id_rsv_statuses != null && payload.id_rsv_statuses !== '') ? payload.id_rsv_statuses : null,
+                        String(nueva.estado || 'Pendiente')),
             fi:     String(nueva.fecha_ini || ''),
             ff:     String(nueva.fecha_fin || ''),
             monto:  parseFloat(nueva.monto) || 0,
@@ -3575,6 +3632,51 @@ if (!window.__rvDetailClickBound) {
         document.addEventListener('DOMContentLoaded', rvTabInit);
     } else {
         rvTabInit();
+    }
+
+    /* Refresco de Inicio cuando el expediente (sub-tab «Reservas») cambia una reserva:
+       se marca como desactualizado y se recarga el fragmento al volver a Inicio
+       (o al instante si Inicio está visible). Se registra una sola vez. */
+    if (!window.__rvInicioSync) {
+        window.__rvInicioSync = true;
+        var rvInicioSucio = false, rvInicioCargando = false;
+        var rvInicioVisible = function () {
+            var w = document.getElementById('rvTabWrap');
+            return !!(w && w.offsetParent !== null);
+        };
+        var rvRefrescarInicio = function () {
+            var w = document.getElementById('rvTabWrap');
+            var frag = w ? (w.getAttribute('data-fragmento') || '') : '';
+            if (!frag || rvInicioCargando) { return; }
+            rvInicioCargando = true;
+            var p = new URLSearchParams(window.location.search || '');
+            p.delete('reserva_id');
+            var qs = p.toString();
+            fetch(frag + (qs ? '?' + qs : ''), { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+                .then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); } return r.text(); })
+                .then(function (html) {
+                    var fresh = new DOMParser().parseFromString(html, 'text/html').getElementById('rvTabWrap');
+                    var target = document.getElementById('rvTabWrap');
+                    if (!fresh || !target) { throw new Error('sin #rvTabWrap'); }
+                    var js = '';
+                    fresh.querySelectorAll('script').forEach(function (s) {
+                        if (!js && !s.getAttribute('type') && (s.textContent || '').indexOf('rvTabInit') !== -1) { js = s.textContent; }
+                    });
+                    target.replaceWith(fresh);
+                    if (js) { var sc = document.createElement('script'); sc.textContent = js; document.body.appendChild(sc); sc.remove(); }
+                    rvInicioSucio = false;
+                })
+                .catch(function (err) { try { console.warn('[rv] Inicio no se pudo refrescar:', err); } catch (e) {} })
+                .then(function () { rvInicioCargando = false; });
+        };
+        document.addEventListener('rsv:reserva-actualizada', function () {
+            rvInicioSucio = true;
+            if (rvInicioVisible()) { rvRefrescarInicio(); }
+        });
+        document.addEventListener('shown.bs.tab', function (e) {
+            var t = e.target && e.target.getAttribute ? e.target.getAttribute('data-bs-target') : '';
+            if (rvInicioSucio && (t === '#res-sub-inicio' || t === '#single-res-sub-inicio')) { rvRefrescarInicio(); }
+        });
     }
 </script>
 </div>

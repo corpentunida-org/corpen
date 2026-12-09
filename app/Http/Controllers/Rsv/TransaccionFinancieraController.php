@@ -145,6 +145,23 @@ class TransaccionFinancieraController extends Controller
      * Registrar una transacción financiera mediante StoreTransaccionFinancieraRequest.
      * FIX 1364: garantiza id_rsv_pasarela (resolución automática si viene vacío).
      */
+    /**
+     * Lectura OCR del soporte recién subido (se hace en el servidor: no se confía en lo que
+     * precargó el navegador). Nunca bloquea el registro: si falla, queda null.
+     */
+    private function leerSoporte(Request $request): ?array
+    {
+        try {
+            $archivo = $request->file('soporte_pago');
+            $r = app(\App\Services\Rsv\LectorComprobante::class)->leer($archivo->getRealPath(), $archivo->getMimeType());
+            unset($r['texto']);
+            return $r + ['leido_en' => now()->toDateTimeString()];
+        } catch (Throwable $e) {
+            Log::warning('Rsv lectura de comprobante: ' . $e->getMessage());
+            return null;
+        }
+    }
+
     public function store(StoreTransaccionFinancieraRequest $request): JsonResponse
     {
         $validatedData = $request->validated();
@@ -169,6 +186,7 @@ class TransaccionFinancieraController extends Controller
                 return response()->json(['success' => false, 'message' => 'No se pudo guardar el archivo del soporte. Intenta de nuevo.'], 422);
             }
             $validatedData['soporte_pago'] = $path;
+            $validatedData['lectura_comprobante'] = $this->leerSoporte($request);
         }
 
         DB::beginTransaction();
@@ -232,6 +250,7 @@ class TransaccionFinancieraController extends Controller
                 return response()->json(['success' => false, 'message' => 'No se pudo guardar el archivo del soporte. Intenta de nuevo.'], 422);
             }
             $validatedData['soporte_pago'] = $path;
+            $validatedData['lectura_comprobante'] = $this->leerSoporte($request); // soporte nuevo → lectura nueva
         }
 
         try {
