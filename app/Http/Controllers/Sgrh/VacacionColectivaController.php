@@ -35,7 +35,7 @@ class VacacionColectivaController extends Controller
     {
         return view('sgrh.vacacion.colectiva.create', [
             'areas' => Area::orderBy('nombre')->get(),
-            'empleados' => Empleado::with('tercero')->where('estado', 'activo')->get()->sortBy('nombre_completo'),
+            'empleados' => Empleado::with('tercero')->where('estado', 'activo')->get()->sortBy(fn (Empleado $e) => mb_strtolower(\Illuminate\Support\Str::ascii($e->nombre_apellidos))),
         ]);
     }
 

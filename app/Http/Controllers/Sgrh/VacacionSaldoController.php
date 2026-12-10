@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Auth;
 
 class VacacionSaldoController extends Controller
 {
+    use Concerns\OrdenaListado;
+
     public function __construct(private VacacionSaldoCalculador $calculador)
     {
     }
@@ -31,17 +33,45 @@ class VacacionSaldoController extends Controller
         $query = Empleado::with('tercero', 'contratoActivo.cargo.area')->where('estado', 'activo');
 
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->whereHas('tercero', function ($q) use ($search) {
-                $q->where('nom1', 'like', "%{$search}%")
-                    ->orWhere('nom2', 'like', "%{$search}%")
-                    ->orWhere('apl1', 'like', "%{$search}%")
-                    ->orWhere('apl2', 'like', "%{$search}%");
-            });
+            $query->buscarPorNombre($request->search);
         }
 
-        $empleados = $query->get()->sortBy('nombre_completo');
+        [$orden, $dir] = $this->ordenSolicitado($request, ['nombre', 'cargo', 'saldo'], 'nombre');
         $politica = VacacionPolitica::vigente();
+
+        // El saldo se calcula para todos los filtrados (no solo la página) porque se puede
+        // ordenar por él; son 2 consultas por colaborador y la planta es pequeña.
+        $empleados = $query->get();
+        $saldos = $empleados->mapWithKeys(fn (Empleado $e) => [
+            $e->id => $this->calculador->saldoActual($e, $politica),
+        ]);
+
+        $texto = fn (?string $s) => mb_strtolower(\Illuminate\Support\Str::ascii((string) $s));
+        $porNombre = fn (Empleado $e) => $texto($e->nombre_apellidos);
+        $criterios = match ($orden) {
+            // Sin cargo o sin saldo calculable van siempre al final, en cualquier dirección.
+            'cargo' => [
+                fn (Empleado $e) => $e->contratoActivo?->cargo ? 0 : 1,
+                fn (Empleado $e) => $texto($e->contratoActivo?->cargo?->nombre),
+            ],
+            'saldo' => [
+                fn (Empleado $e) => $saldos[$e->id] === null ? 1 : 0,
+                fn (Empleado $e) => (float) $saldos[$e->id],
+            ],
+            default => [],
+        };
+
+        $empleados = $empleados->sort(function (Empleado $a, Empleado $b) use ($criterios, $porNombre, $dir, $orden) {
+            foreach ($criterios as $i => $c) {
+                $cmp = $c($a) <=> $c($b);
+                if ($cmp !== 0) {
+                    return ($i === 0 || $dir === 'asc') ? $cmp : -$cmp;   // el criterio 0 (vacíos al final) no se invierte
+                }
+            }
+            $cmp = $porNombre($a) <=> $porNombre($b);   // desempate (o criterio principal) por apellidos
+
+            return ($orden === 'nombre' && $dir === 'desc') ? -$cmp : $cmp;
+        })->values();
 
         $paginado = new \Illuminate\Pagination\LengthAwarePaginator(
             $empleados->forPage($request->input('page', 1), 20)->values(),
@@ -51,11 +81,12 @@ class VacacionSaldoController extends Controller
             ['path' => $request->url(), 'query' => $request->query()]
         );
 
-        $saldos = $paginado->getCollection()->mapWithKeys(fn (Empleado $e) => [
-            $e->id => $this->calculador->saldoActual($e, $politica),
+        return view('sgrh.vacacion.saldo.index', [
+            'empleados' => $paginado,
+            'saldos' => $saldos,
+            'orden' => $orden,
+            'dir' => $dir,
         ]);
-
-        return view('sgrh.vacacion.saldo.index', ['empleados' => $paginado, 'saldos' => $saldos]);
     }
 
     public function show(Empleado $empleado)

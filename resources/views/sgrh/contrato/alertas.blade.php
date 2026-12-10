@@ -58,6 +58,8 @@
                         <option value="por_vencer" @selected($filtro === 'por_vencer')>Solo próximos a vencer</option>
                     </select>
                 </div>
+                <input type="hidden" name="orden" value="{{ $orden }}">
+                <input type="hidden" name="dir" value="{{ $dir }}">
                 <div class="col-md-6 text-md-end">
                     <span class="text-muted small">Total: <strong>{{ $contratos->total() }}</strong></span>
                 </div>
@@ -71,9 +73,9 @@
             <table class="table align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-4">Colaborador</th>
-                        <th>Tipo</th>
-                        <th>Vencimiento</th>
+                        <x-sgrh.th-orden campo="nombre" titulo="Colaborador (apellidos, nombres)" :orden="$orden" :dir="$dir" class="ps-4" />
+                        <x-sgrh.th-orden campo="tipo" titulo="Tipo" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="vencimiento" titulo="Vencimiento" :orden="$orden" :dir="$dir" />
                         <th class="text-center">Situación</th>
                         <th class="text-end pe-4">Acciones</th>
                     </tr>
@@ -81,7 +83,7 @@
                 <tbody>
                     @forelse ($contratos as $contrato)
                         <tr>
-                            <td class="ps-4 py-3 fw-bold">{{ $contrato->empleado->nombre_completo ?: 'Tercero no encontrado' }}</td>
+                            <td class="ps-4 py-3 fw-bold">{{ $contrato->empleado->nombre_apellidos ?: 'Tercero no encontrado' }}</td>
                             <td class="text-muted small">{{ $contrato->tipoContrato->nombre }}</td>
                             <td>{{ $contrato->fecha_vencimiento->format('d/m/Y') }}</td>
                             <td class="text-center">

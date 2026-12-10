@@ -84,7 +84,7 @@
                         <label class="form-label fw-bold text-dark small text-uppercase">Colaboradores</label>
                         <select name="empleados[]" class="form-select" multiple size="8">
                             @foreach ($empleados as $empleado)
-                                <option value="{{ $empleado->id }}" @selected(in_array($empleado->id, old('empleados', [])))>{{ $empleado->nombre_completo }}</option>
+                                <option value="{{ $empleado->id }}" @selected(in_array($empleado->id, old('empleados', [])))>{{ $empleado->nombre_apellidos }}</option>
                             @endforeach
                         </select>
                         @error('empleados')

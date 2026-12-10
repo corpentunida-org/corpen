@@ -17,6 +17,8 @@
                                placeholder="Buscar colaborador..." value="{{ request('search') }}">
                     </div>
                 </div>
+                <input type="hidden" name="orden" value="{{ $orden }}">
+                <input type="hidden" name="dir" value="{{ $dir }}">
                 <div class="col-md-3">
                     <button type="submit" class="btn btn-outline-primary">Filtrar</button>
                     <span class="text-muted small ms-2">Total: <strong>{{ $empleados->total() }}</strong></span>
@@ -30,16 +32,16 @@
             <table class="table align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-4">Colaborador</th>
-                        <th>Cargo</th>
-                        <th class="text-center">Saldo actual</th>
+                        <x-sgrh.th-orden campo="nombre" titulo="Colaborador (apellidos, nombres)" :orden="$orden" :dir="$dir" class="ps-4" />
+                        <x-sgrh.th-orden campo="cargo" titulo="Cargo" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="saldo" titulo="Saldo actual" :orden="$orden" :dir="$dir" class="text-center" />
                         <th class="text-end pe-4">Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($empleados as $empleado)
                         <tr>
-                            <td class="ps-4 py-3 fw-bold">{{ $empleado->nombre_completo ?: 'Tercero no encontrado' }}</td>
+                            <td class="ps-4 py-3 fw-bold">{{ $empleado->nombre_apellidos ?: 'Tercero no encontrado' }}</td>
                             <td class="text-muted small">{{ $empleado->contratoActivo?->cargo->nombre ?? '—' }}</td>
                             <td class="text-center">
                                 @php $saldo = $saldos[$empleado->id] ?? null; @endphp
