@@ -308,7 +308,8 @@
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#global-reservas" id="reservasSubTabs" role="tablist">
                                     <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#res-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-reservas" type="button" role="tab"><i class="bi bi-journal-check me-1"></i> Reservas</button></li>
+                                    {{-- Oculto: el expediente se abre desde Inicio (Gestionar / Gestionar Expedientes). El botón sigue en el DOM porque esos enlaces lo usan para cambiar de sub-pestaña. --}}
+                                    <li class="nav-item d-none" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-reservas" type="button" role="tab"><i class="bi bi-journal-check me-1"></i> Reservas</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-status" type="button" role="tab"><i class="bi bi-flag me-1"></i> Estados</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#res-sub-historial" type="button" role="tab"><i class="bi bi-clock-history me-1"></i> Historial</button></li>
                                 </ul>
@@ -660,7 +661,8 @@
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#reservas" id="singleReservasSubTabs" role="tablist">
                                     <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#single-res-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-reservas" type="button" role="tab"><i class="bi bi-journal-check me-1"></i> Reservas</button></li>
+                                    {{-- Oculto: igual que en la vista global, el expediente se abre desde Inicio. --}}
+                                    <li class="nav-item d-none" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-reservas" type="button" role="tab"><i class="bi bi-journal-check me-1"></i> Reservas</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-status" type="button" role="tab"><i class="bi bi-flag me-1"></i> Estados</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-res-sub-historial" type="button" role="tab"><i class="bi bi-clock-history me-1"></i> Historial</button></li>
                                 </ul>
