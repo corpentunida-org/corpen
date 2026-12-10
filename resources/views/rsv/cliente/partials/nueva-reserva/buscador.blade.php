@@ -214,6 +214,9 @@
                 .cal-dot-free { background: #fff; border: 1px solid var(--grid-2); }
                 .cal-dot-sel { background: var(--accent); }
                 .cal-dot-occ { background: #fde2e1; border: 1px solid #f04438; }
+                /* Bloqueo del administrador: gris rayado, distinto de «Reservado» */
+                .cal-occ.cal-blk { background: repeating-linear-gradient(45deg, #e4e7ec, #e4e7ec 3px, #d0d5dd 3px, #d0d5dd 6px); color: #475467; }
+                .cal-dot-blk { background: repeating-linear-gradient(45deg, #e4e7ec, #e4e7ec 2px, #98a2b3 2px, #98a2b3 3px); border: 1px solid #667085; }
                 /* Llegada no permitida por "Rsv. Máx/Año" (ya tiene reserva en ese periodo de 365 días) */
                 .cal-lim { background: #fef3c7; color: #92400e; cursor: not-allowed; font-weight: 600; }
                 .cal-dot-lim { background: #fef3c7; border: 1px solid #f59e0b; }
@@ -409,6 +412,7 @@
                                 <div class="cal-legend">
                                     <span class="me-2"><span class="cal-dot cal-dot-free"></span> Libre</span>
                                     <span class="me-2"><span class="cal-dot cal-dot-occ"></span> Reservado</span>
+                                    <span class="me-2"><span class="cal-dot cal-dot-blk"></span> Bloqueado</span>
                                     <span class="me-2"><span class="cal-dot cal-dot-sel"></span> Tu reserva</span>
                                     @if(!empty($misLlegadas))
                                         <span class="me-2"><span class="cal-dot cal-dot-lim"></span> Límite anual</span>
@@ -833,7 +837,7 @@
         box.style.display = 'block';
         if (!RSV_CAL[id]) {
             var hoy = new Date();
-            RSV_CAL[id] = { year: hoy.getFullYear(), month: hoy.getMonth(), start: null, end: null, occupied: [] };
+            RSV_CAL[id] = { year: hoy.getFullYear(), month: hoy.getMonth(), start: null, end: null, occupied: [], blocked: [] };
             rvdbg('Inicializando calendario flotante para inmueble ID: ' + id, 'info');
             pintarCalendario(id); // Pintar ya el mes (sin ocupación): antes quedaba vacío hasta que respondía la API
         } else {
@@ -868,6 +872,8 @@
                 if (consulta !== state.consulta) return; // respuesta de un mes que ya no se está viendo
                 if (data.success) {
                     state.occupied = normalizarOcupadas(data);
+                    // Días que vienen de un bloqueo del administrador (subconjunto de ocupadas): se pintan aparte
+                    state.blocked = Array.isArray(data.bloqueadas) ? data.bloqueadas.map(function (f) { return String(f).slice(0, 10); }) : [];
 
                     // Si el usuario tenía un rango seleccionado y alguna fecha ahora está ocupada, limpiar selección
                     if (state.start) {
@@ -930,6 +936,7 @@
         state.year = y; state.month = m;
         rvdbg('Cambiando mes calendario inmueble #' + id + ' a: ' + state.year + '-' + (state.month + 1), 'ev');
         state.occupied = []; // la ocupación del mes anterior no aplica al nuevo
+        state.blocked = [];
         pintarCalendario(id); // el mes cambia al instante; la ocupación se marca cuando responde la API
         fetchOccupied(id);
     }
@@ -1011,6 +1018,7 @@
             let esPasado = timeActual < hoy.getTime();
             let fechaISO = calFmt(fechaActual);
             let esOcupado = state.occupied.includes(fechaISO);
+            let esBloqueo = esOcupado && (state.blocked || []).includes(fechaISO);
             let excedeMax = limiteSalida && timeActual > limiteSalida.getTime();
             // El límite anual aplica a la LLEGADA: no se evalúa sobre las fechas candidatas a salida
             let eligiendoSalida = state.start && !state.end && timeActual > state.start.getTime();
@@ -1021,6 +1029,7 @@
 
             let clase = 'cal-cell';
             if (esPasado) clase += ' cal-past';
+            else if (esBloqueo) clase += ' cal-occ cal-blk';
             else if (esOcupado) clase += ' cal-occ';
             else if (fueraVentana) clase += ' cal-max';
             else if (porLimite) clase += ' cal-lim';
@@ -1032,6 +1041,7 @@
             }
 
             if (esPasado) html += `<div class="${clase}">${dia}</div>`;
+            else if (esBloqueo) html += `<div class="${clase}" title="Bloqueado: no disponible por decisión de la administración">${dia}</div>`;
             else if (esOcupado) html += `<div class="${clase}" title="Reservado (o día de alistamiento)">${dia}</div>`;
             else if (fueraVentana) html += `<div class="${clase}" title="Solo se puede reservar con llegada hasta el ${('0'+limLlegada.getDate()).slice(-2)}/${('0'+(limLlegada.getMonth()+1)).slice(-2)}/${limLlegada.getFullYear()} (1 año)">${dia}</div>`;
             else if (porLimite) html += `<div class="${clase}" title="Ya tienes ${limiteAnualPara(id, fechaActual)} reserva(s) en un periodo de 365 días que incluye esta fecha">${dia}</div>`;

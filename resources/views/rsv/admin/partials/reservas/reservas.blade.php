@@ -413,11 +413,20 @@
 
 <!-- HEADER -->
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap" style="gap:8px;">
-    <h6 class="fw-bold mb-0" style="font-size:9.5px; color:#334155;">
+    <h6 class="fw-bold mb-0 d-flex align-items-center flex-wrap" style="font-size:9.5px; color:#334155; gap:6px;">
+        {{-- La sub-pestaña «Reservas» está oculta en el menú: se llega aquí desde Inicio (Gestionar)
+             y con este botón se vuelve. Inline para que sobreviva al refresco AJAX de #rsvShowRoot. --}}
+        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size:8.5px;"
+                title="Volver al tablero de reservas"
+                onclick="(function(b){var p=b.closest('.tab-pane[id$=&quot;res-sub-reservas&quot;]');var dest=p?document.querySelector('[data-bs-target=&quot;#'+p.id.replace(/reservas$/,'inicio')+'&quot;]'):null;if(!dest)return;if(window.bootstrap&&window.bootstrap.Tab){window.bootstrap.Tab.getOrCreateInstance(dest).show();}else{dest.click();}window.scrollTo({top:0,behavior:'smooth'});})(this)">
+            <i class="bi bi-arrow-left"></i> Volver al inicio
+        </button>
+        <span>
         <i class="bi bi-calendar2-check me-1" style="font-size:8px; color:#5d8a70;"></i>
         {{ $modoGlobal ? 'Gestión de Reserva' : 'Reserva del Inmueble' }}
         <span class="badge rounded-pill ms-1" style="font-size:6.5px; background:#f0f7f2; color:#3d7a5c; border:1px solid #d5e7dc; vertical-align:middle;">v27</span>
         <span class="badge rounded-pill ms-1" id="rsvShowChipVer" style="font-size:6.5px; background:rgba(2,6,23,.94); color:#38bdf8; border:1px solid #1e293b; vertical-align:middle; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing:.08em;">v33-DBG</span>
+        </span>
     </h6>
     <div class="d-flex align-items-center flex-wrap" style="gap:8px;">
         <span class="rsv-live" id="rsvLiveBadge" title="Sincronización automática activa: los cambios aparecen solos, sin recargar">

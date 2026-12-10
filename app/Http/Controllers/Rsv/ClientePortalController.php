@@ -401,6 +401,7 @@ class ClientePortalController extends Controller
             $inicioMes = Carbon::createFromDate($anio, $mes, 1)->startOfMonth();
             $finMes    = Carbon::createFromDate($anio, $mes, 1)->endOfMonth();
             $fechasOcupadas = [];
+            $fechasBloqueo = [];
 
             $colFi = $this->colReservaFechaInicio();
             $colFf = $this->colReservaFechaFin();
@@ -475,6 +476,7 @@ class ClientePortalController extends Controller
                 $ffCarbon = Carbon::parse($blq->{$colBFf})->startOfDay();
                 for ($d = $fiCarbon->copy(); $d->lte($ffCarbon); $d->addDay()) {
                     $fechasOcupadas[] = $d->format('Y-m-d');
+                    $fechasBloqueo[] = $d->format('Y-m-d');
                 }
             }
 
@@ -484,7 +486,11 @@ class ClientePortalController extends Controller
                     'inmueble_id' => $id,
                     'mes'         => $mes,
                     'anio'        => $anio,
+                    // Todas las fechas no disponibles (reservas + alistamiento + bloqueos).
                     'ocupadas'    => array_values(array_unique($fechasOcupadas)),
+                    // Subconjunto que viene de un bloqueo del administrador: el calendario lo pinta
+                    // distinto de «Reservado». No se envía el motivo (suele ser interno).
+                    'bloqueadas'  => array_values(array_unique($fechasBloqueo)),
                 ])
                 ->header('Cache-Control', 'no-store, max-age=0');
         } catch (Throwable $e) {
