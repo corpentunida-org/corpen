@@ -48,6 +48,8 @@
                         @endforeach
                     </select>
                 </div>
+                <input type="hidden" name="orden" value="{{ $orden }}">
+                <input type="hidden" name="dir" value="{{ $dir }}">
                 <div class="col-md-2 text-md-end">
                     <button type="submit" class="btn btn-outline-primary">Filtrar</button>
                     <span class="text-muted small ms-2">Total: <strong>{{ $contratos->total() }}</strong></span>
@@ -62,19 +64,19 @@
             <table class="table align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-4">Colaborador</th>
-                        <th>Tipo</th>
-                        <th>Cargo</th>
-                        <th>Inicio</th>
-                        <th>Vencimiento</th>
-                        <th class="text-center">Estado</th>
+                        <x-sgrh.th-orden campo="nombre" titulo="Colaborador (apellidos, nombres)" :orden="$orden" :dir="$dir" class="ps-4" />
+                        <x-sgrh.th-orden campo="tipo" titulo="Tipo" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="cargo" titulo="Cargo" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="inicio" titulo="Inicio" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="vencimiento" titulo="Vencimiento" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="estado" titulo="Estado" :orden="$orden" :dir="$dir" class="text-center" />
                         <th class="text-end pe-4">Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse ($contratos as $contrato)
                         <tr>
-                            <td class="ps-4 py-3 fw-bold">{{ $contrato->empleado->nombre_completo ?: 'Tercero no encontrado' }}</td>
+                            <td class="ps-4 py-3 fw-bold">{{ $contrato->empleado->nombre_apellidos ?: 'Tercero no encontrado' }}</td>
                             <td class="text-muted small">{{ $contrato->tipoContrato->nombre }}</td>
                             <td class="text-muted small">{{ $contrato->cargo->nombre ?? '—' }}</td>
                             <td>{{ $contrato->fecha_inicio?->format('d/m/Y') ?? 'Sin definir' }}</td>

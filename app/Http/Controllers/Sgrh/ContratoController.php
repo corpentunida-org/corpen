@@ -16,6 +16,8 @@ use Illuminate\Validation\Rule;
 
 class ContratoController extends Controller
 {
+    use Concerns\OrdenaListado;
+
     private function auditoria($accion)
     {
         app(AuditoriaController::class)->create($accion, 'SGRH');
@@ -45,21 +47,30 @@ class ContratoController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->whereHas('empleado.tercero', function ($q) use ($search) {
-                $q->where('nom1', 'like', "%{$search}%")
-                    ->orWhere('nom2', 'like', "%{$search}%")
-                    ->orWhere('apl1', 'like', "%{$search}%")
-                    ->orWhere('apl2', 'like', "%{$search}%");
-            });
+            $query->whereHas('empleado', fn ($q) => $q->buscarPorNombre($request->search));
         }
 
-        // Se ordena por fecha_creacion_contrato (siempre presente) y no por fecha_inicio, que
-        // ahora puede quedar sin definir en contratos Indefinido.
-        $contratos = $query->latest('fecha_creacion_contrato')->paginate(20)->appends($request->query());
+        [$orden, $dir] = $this->ordenSolicitado($request, ['nombre', 'tipo', 'cargo', 'inicio', 'vencimiento', 'estado'], 'nombre');
+        $apellidos = Empleado::sqlOrdenApellidos('sgrh_contratos.empleado_id');
+        match ($orden) {
+            'tipo' => $this->ordenarPor($query, '(SELECT tc_ord.nombre FROM sgrh_tipos_contrato tc_ord WHERE tc_ord.id = sgrh_contratos.tipo_contrato_id)', $dir),
+            'cargo' => $this->ordenarPor($query, '(SELECT c_ord.nombre FROM sgrh_cargos c_ord WHERE c_ord.id = sgrh_contratos.cargo_id)', $dir),
+            'inicio' => $this->ordenarPor($query, 'sgrh_contratos.fecha_inicio', $dir),
+            'vencimiento' => $this->ordenarPor($query, 'sgrh_contratos.fecha_vencimiento', $dir),
+            'estado' => $this->ordenarPor($query, 'sgrh_contratos.estado', $dir, false),
+            default => $this->ordenarPor($query, $apellidos, $dir),
+        };
+        if ($orden !== 'nombre') {
+            $this->ordenarPor($query, $apellidos, 'asc');
+        }
+        // Desempate final: del contrato más reciente al más antiguo. fecha_creacion_contrato
+        // siempre está; fecha_inicio puede quedar sin definir en contratos Indefinido.
+        $query->latest('sgrh_contratos.fecha_creacion_contrato');
+
+        $contratos = $query->paginate(20)->appends($request->query());
         $tiposContrato = TipoContrato::where('activo', true)->orderBy('nombre')->get();
 
-        return view('sgrh.contrato.index', compact('contratos', 'tiposContrato'));
+        return view('sgrh.contrato.index', compact('contratos', 'tiposContrato', 'orden', 'dir'));
     }
 
     /**
@@ -88,9 +99,21 @@ class ContratoController extends Controller
             $base->whereDate('fecha_vencimiento', '>=', now());
         }
 
-        $contratos = $base->orderBy('fecha_vencimiento')->paginate(20)->appends($request->query());
+        // Por defecto, lo más urgente primero (vencimiento más cercano).
+        [$orden, $dir] = $this->ordenSolicitado($request, ['nombre', 'tipo', 'vencimiento'], 'vencimiento');
+        $apellidos = Empleado::sqlOrdenApellidos('sgrh_contratos.empleado_id');
+        match ($orden) {
+            'nombre' => $this->ordenarPor($base, $apellidos, $dir),
+            'tipo' => $this->ordenarPor($base, '(SELECT tc_ord.nombre FROM sgrh_tipos_contrato tc_ord WHERE tc_ord.id = sgrh_contratos.tipo_contrato_id)', $dir),
+            default => $this->ordenarPor($base, 'sgrh_contratos.fecha_vencimiento', $dir),
+        };
+        if ($orden !== 'nombre') {
+            $this->ordenarPor($base, $apellidos, 'asc');
+        }
 
-        return view('sgrh.contrato.alertas', compact('contratos', 'dias', 'filtro', 'totalVencidos', 'totalPorVencer'));
+        $contratos = $base->paginate(20)->appends($request->query());
+
+        return view('sgrh.contrato.alertas', compact('contratos', 'dias', 'filtro', 'totalVencidos', 'totalPorVencer', 'orden', 'dir'));
     }
 
     public function create(Request $request)
@@ -99,7 +122,7 @@ class ContratoController extends Controller
 
         return view('sgrh.contrato.create', [
             'empleadoSeleccionado' => $empleadoId ? Empleado::with('tercero')->find($empleadoId) : null,
-            'empleados' => Empleado::with('tercero')->get()->sortBy('nombre_completo'),
+            'empleados' => Empleado::with('tercero')->get()->sortBy(fn (Empleado $e) => mb_strtolower(\Illuminate\Support\Str::ascii($e->nombre_apellidos))),
             'tiposContrato' => TipoContrato::where('activo', true)->orderBy('nombre')->get(),
             'cargos' => Cargo::with('area')->where('activo', true)->orderBy('nombre')->get(),
             'cargoIdPrefill' => $request->query('cargo_id'),

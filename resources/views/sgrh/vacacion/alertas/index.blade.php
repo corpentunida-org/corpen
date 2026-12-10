@@ -16,7 +16,7 @@
                 <table class="table align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th>Colaborador</th>
+                            <th>Colaborador (apellidos, nombres)</th>
                             <th>Fechas</th>
                             <th>Desde</th>
                             <th class="text-end pe-3">Acción</th>
@@ -25,7 +25,7 @@
                     <tbody>
                         @forelse ($represadas as $solicitud)
                             <tr>
-                                <td class="fw-bold">{{ $solicitud->empleado->nombre_completo }}</td>
+                                <td class="fw-bold">{{ $solicitud->empleado->nombre_apellidos }}</td>
                                 <td>{{ $solicitud->fecha_inicio->format('d/m/Y') }} - {{ $solicitud->fecha_fin->format('d/m/Y') }}</td>
                                 <td class="text-muted small">{{ $solicitud->created_at->diffForHumans() }}</td>
                                 <td class="text-end pe-3">
@@ -86,7 +86,7 @@
                 <table class="table align-middle mb-0">
                     <thead class="table-light">
                         <tr>
-                            <th>Colaborador</th>
+                            <th>Colaborador (apellidos, nombres)</th>
                             <th>Saldo</th>
                             <th class="text-end pe-3">Acción</th>
                         </tr>
@@ -94,7 +94,7 @@
                     <tbody>
                         @forelse ($saldoNegativo as $item)
                             <tr>
-                                <td class="fw-bold">{{ $item['empleado']->nombre_completo }}</td>
+                                <td class="fw-bold">{{ $item['empleado']->nombre_apellidos }}</td>
                                 <td class="text-danger fw-bold">{{ $item['saldo'] }}</td>
                                 <td class="text-end pe-3">
                                     <a href="{{ route('sgrh.vacacion.saldo.show', $item['empleado']) }}" class="btn btn-sm btn-outline-primary">Ver saldo</a>

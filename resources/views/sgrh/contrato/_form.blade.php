@@ -16,7 +16,7 @@
                 <option value="">Selecciona un colaborador</option>
                 @foreach ($empleados as $empleado)
                     <option value="{{ $empleado->id }}" @selected((string) old('empleado_id') === (string) $empleado->id)>
-                        {{ $empleado->nombre_completo ?: 'Tercero no encontrado' }}
+                        {{ $empleado->nombre_apellidos ?: 'Tercero no encontrado' }}
                     </option>
                 @endforeach
             </select>

@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Mail;
 
 class VacacionSolicitudController extends Controller
 {
+    use Concerns\OrdenaListado;
+
     public function __construct(
         private VacacionAprobadorResolver $resolver,
         private VacacionValidador $validador,
@@ -130,9 +132,21 @@ class VacacionSolicitudController extends Controller
             $query->pendientes();
         }
 
-        $solicitudes = $query->latest('fecha_inicio')->paginate(20)->appends($request->query());
+        // Por defecto, las fechas más recientes primero (como antes).
+        [$orden, $dir] = $this->ordenSolicitado($request, ['nombre', 'fechas', 'dias'], 'fechas', 'desc');
+        $apellidos = Empleado::sqlOrdenApellidos('sgrh_vacacion_solicitudes.empleado_id');
+        match ($orden) {
+            'nombre' => $this->ordenarPor($query, $apellidos, $dir),
+            'dias' => $this->ordenarPor($query, 'sgrh_vacacion_solicitudes.dias_habiles', $dir),
+            default => $this->ordenarPor($query, 'sgrh_vacacion_solicitudes.fecha_inicio', $dir),
+        };
+        if ($orden !== 'nombre') {
+            $this->ordenarPor($query, $apellidos, 'asc');
+        }
 
-        return view('sgrh.vacacion.solicitud.aprobaciones', compact('solicitudes'));
+        $solicitudes = $query->paginate(20)->appends($request->query());
+
+        return view('sgrh.vacacion.solicitud.aprobaciones', compact('solicitudes', 'orden', 'dir'));
     }
 
     public function show(VacacionSolicitud $solicitud)
@@ -262,9 +276,10 @@ class VacacionSolicitudController extends Controller
             ->get();
 
         $politica = VacacionPolitica::vigente();
-        $saldoNegativo = Empleado::where('estado', 'activo')->get()
+        $saldoNegativo = Empleado::with('tercero')->where('estado', 'activo')->get()
             ->map(fn (Empleado $e) => ['empleado' => $e, 'saldo' => $this->calculador->saldoActual($e, $politica)])
             ->filter(fn ($item) => $item['saldo'] !== null && $item['saldo'] < 0)
+            ->sortBy(fn ($item) => mb_strtolower(\Illuminate\Support\Str::ascii($item['empleado']->nombre_apellidos)))
             ->values();
 
         return view('sgrh.vacacion.alertas.index', compact('represadas', 'colectivasProximas', 'saldoNegativo'));

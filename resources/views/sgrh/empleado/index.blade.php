@@ -39,6 +39,8 @@
                         <option value="retirado" @selected(request('estado') === 'retirado')>Retirado</option>
                     </select>
                 </div>
+                <input type="hidden" name="orden" value="{{ $orden }}">
+                <input type="hidden" name="dir" value="{{ $dir }}">
                 <div class="col-md-3 text-md-end">
                     <button type="submit" class="btn btn-outline-primary">Filtrar</button>
                     <span class="text-muted small ms-2">Total: <strong>{{ $empleados->total() }}</strong></span>
@@ -53,10 +55,11 @@
             <table class="table align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-4">Colaborador</th>
-                        <th>Código (cod_ter)</th>
-                        <th>Fecha de ingreso</th>
-                        <th class="text-center">Estado</th>
+                        <x-sgrh.th-orden campo="nombre" titulo="Colaborador (apellidos, nombres)" :orden="$orden" :dir="$dir" class="ps-4" />
+                        <x-sgrh.th-orden campo="cargo" titulo="Cargo" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="codigo" titulo="Código (cod_ter)" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="ingreso" titulo="Fecha de ingreso" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="estado" titulo="Estado" :orden="$orden" :dir="$dir" class="text-center" />
                         <th></th>
                         <th class="text-end pe-4">Cambiar estado</th>
                     </tr>
@@ -65,7 +68,7 @@
                     @forelse ($empleados as $empleado)
                         <tr>
                             <td class="ps-4 py-3">
-                                <div class="fw-bold text-dark">{{ $empleado->nombre_completo ?: 'Tercero no encontrado' }}</div>
+                                <div class="fw-bold text-dark">{{ $empleado->nombre_apellidos ?: 'Tercero no encontrado' }}</div>
                                 @if ($empleado->tercero)
                                     <div class="text-muted small">
                                         {{ $empleado->tercero->email }}
@@ -100,6 +103,7 @@
                                     </div>
                                 @endif
                             </td>
+                            <td class="text-muted small">{{ $empleado->contratoActivo?->cargo?->nombre ?? '—' }}</td>
                             <td>{{ $empleado->cod_ter }}</td>
                             <td>{{ $empleado->fecha_ingreso?->format('d/m/Y') ?? '—' }}</td>
                             <td class="text-center">
@@ -141,7 +145,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="6" class="py-5 text-center text-muted">
+                            <td colspan="7" class="py-5 text-center text-muted">
                                 No hay colaboradores registrados todavía.
                             </td>
                         </tr>

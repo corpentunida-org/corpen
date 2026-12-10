@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\DB;
 
 class EmpleadoController extends Controller
 {
+    use Concerns\OrdenaListado;
+
     private function auditoria($accion)
     {
         app(AuditoriaController::class)->create($accion, 'SGRH');
@@ -49,18 +51,13 @@ class EmpleadoController extends Controller
     {
         // contratoActivo se precarga para poder enlazar directo a "Editar contrato" (si está
         // activo) o "Registrar contrato" (si no) en el listado, sin acción manual de estado.
-        $query = Empleado::with('tercero', 'contratoActivo');
+        $query = Empleado::with('tercero', 'contratoActivo.cargo');
 
         if ($request->filled('search')) {
-            $search = $request->search;
+            $search = trim($request->search);
             $query->where(function ($q) use ($search) {
                 $q->where('cod_ter', 'like', "%{$search}%")
-                    ->orWhereHas('tercero', function ($tq) use ($search) {
-                        $tq->where('nom1', 'like', "%{$search}%")
-                            ->orWhere('nom2', 'like', "%{$search}%")
-                            ->orWhere('apl1', 'like', "%{$search}%")
-                            ->orWhere('apl2', 'like', "%{$search}%");
-                    });
+                    ->orWhere(fn ($nq) => $nq->buscarPorNombre($search));
             });
         }
 
@@ -68,7 +65,19 @@ class EmpleadoController extends Controller
             $query->where('estado', $request->estado);
         }
 
-        $empleados = $query->latest('id')->paginate(20)->appends($request->query());
+        [$orden, $dir] = $this->ordenSolicitado($request, ['nombre', 'cargo', 'codigo', 'ingreso', 'estado'], 'nombre');
+        $id = 'sgrh_empleados.id';
+        match ($orden) {
+            'cargo' => $this->ordenarPor($query, Empleado::sqlOrdenCargo($id), $dir),
+            'codigo' => $this->ordenarPor($query, 'sgrh_empleados.cod_ter', $dir, false),
+            'ingreso' => $this->ordenarPor($query, Empleado::sqlOrdenFechaIngreso($id), $dir),
+            'estado' => $this->ordenarPor($query, 'sgrh_empleados.estado', $dir, false),
+            default => null,
+        };
+        // Apellidos como criterio principal o como desempate de los demás.
+        $this->ordenarPor($query, Empleado::sqlOrdenApellidos($id), $orden === 'nombre' ? $dir : 'asc');
+
+        $empleados = $query->paginate(20)->appends($request->query());
         $tipoEmpleadoId = $this->tipoEmpleadoId();
 
         return view('sgrh.empleado.index', [
@@ -78,6 +87,8 @@ class EmpleadoController extends Controller
             // comparación de fechas suelta en la vista) para que fechaDesactualizada() siga
             // siendo la única fuente de verdad de esa regla, la use el controlador o la vista.
             'fechaDesactualizada' => fn (?string $fecAct) => $this->fechaDesactualizada($fecAct),
+            'orden' => $orden,
+            'dir' => $dir,
         ]);
     }
 

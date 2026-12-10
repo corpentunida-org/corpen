@@ -19,9 +19,9 @@
             <table class="table align-middle mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-4">Colaborador</th>
-                        <th>Fechas</th>
-                        <th>Días</th>
+                        <x-sgrh.th-orden campo="nombre" titulo="Colaborador (apellidos, nombres)" :orden="$orden" :dir="$dir" class="ps-4" />
+                        <x-sgrh.th-orden campo="fechas" titulo="Fechas" :orden="$orden" :dir="$dir" />
+                        <x-sgrh.th-orden campo="dias" titulo="Días" :orden="$orden" :dir="$dir" />
                         <th class="text-center">Estado</th>
                         <th class="text-end pe-4">Acciones</th>
                     </tr>
@@ -29,7 +29,7 @@
                 <tbody>
                     @forelse ($solicitudes as $solicitud)
                         <tr>
-                            <td class="ps-4 py-3 fw-bold">{{ $solicitud->empleado->nombre_completo }}</td>
+                            <td class="ps-4 py-3 fw-bold">{{ $solicitud->empleado->nombre_apellidos }}</td>
                             <td>
                                 <a href="{{ route('sgrh.vacacion.solicitud.show', $solicitud) }}">
                                     {{ $solicitud->fecha_inicio->format('d/m/Y') }} - {{ $solicitud->fecha_fin->format('d/m/Y') }}

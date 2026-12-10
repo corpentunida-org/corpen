@@ -157,6 +157,67 @@ class Empleado extends Model
     }
 
     /**
+     * «APELLIDOS, NOMBRES» para listados que se leen y ordenan por apellido (p. ej. saldos de
+     * vacaciones). nombre_completo se deja igual porque lo usan muchas otras vistas y correos.
+     */
+    public function getNombreApellidosAttribute(): string
+    {
+        if (!$this->tercero) {
+            return '';
+        }
+
+        $apellidos = trim(preg_replace('/\s+/', ' ', "{$this->tercero->apl1} {$this->tercero->apl2}"));
+        $nombres = trim(preg_replace('/\s+/', ' ', "{$this->tercero->nom1} {$this->tercero->nom2}"));
+
+        return $apellidos !== '' && $nombres !== '' ? "{$apellidos}, {$nombres}" : ($apellidos . $nombres);
+    }
+
+    /**
+     * Búsqueda por nombre en los listados de RRHH: cada palabra debe aparecer en algún nombre
+     * o apellido, así «valenzuela herrera» o «aderley valenzuela» encuentran a la misma persona.
+     */
+    public function scopeBuscarPorNombre($query, ?string $texto)
+    {
+        foreach (preg_split('/\s+/', trim((string) $texto), -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+            $query->whereHas('tercero', function ($q) use ($palabra) {
+                $q->where('nom1', 'like', "%{$palabra}%")
+                    ->orWhere('nom2', 'like', "%{$palabra}%")
+                    ->orWhere('apl1', 'like', "%{$palabra}%")
+                    ->orWhere('apl2', 'like', "%{$palabra}%");
+            });
+        }
+
+        return $query;
+    }
+
+    /*
+     * Expresiones SQL para ORDER BY en listados paginados en la base (colaboradores, contratos,
+     * solicitudes). $columnaEmpleadoId es la columna de la consulta principal que tiene el id del
+     * colaborador, p. ej. 'sgrh_empleados.id' o 'sgrh_contratos.empleado_id'. Solo se llaman con
+     * literales del código, nunca con datos del usuario.
+     */
+    public static function sqlOrdenApellidos(string $columnaEmpleadoId): string
+    {
+        return "(SELECT CONCAT_WS(' ', NULLIF(TRIM(t.apl1), ''), NULLIF(TRIM(t.apl2), ''), NULLIF(TRIM(t.nom1), ''), NULLIF(TRIM(t.nom2), ''))"
+            . " FROM sgrh_empleados e_ord JOIN MaeTerceros t ON t.cod_ter = e_ord.cod_ter WHERE e_ord.id = {$columnaEmpleadoId})";
+    }
+
+    /** Cargo del contrato activo (el mismo criterio que contratoActivo()). */
+    public static function sqlOrdenCargo(string $columnaEmpleadoId): string
+    {
+        return "(SELECT c_ord.nombre FROM sgrh_contratos ct_ord JOIN sgrh_cargos c_ord ON c_ord.id = ct_ord.cargo_id"
+            . " WHERE ct_ord.empleado_id = {$columnaEmpleadoId} AND ct_ord.estado = 'Activo'"
+            . ' ORDER BY ct_ord.fecha_creacion_contrato DESC LIMIT 1)';
+    }
+
+    /** Fecha de ingreso = fecha_inicio del contrato activo (ver getFechaIngresoAttribute()). */
+    public static function sqlOrdenFechaIngreso(string $columnaEmpleadoId): string
+    {
+        return "(SELECT ct_ord.fecha_inicio FROM sgrh_contratos ct_ord WHERE ct_ord.empleado_id = {$columnaEmpleadoId}"
+            . " AND ct_ord.estado = 'Activo' ORDER BY ct_ord.fecha_creacion_contrato DESC LIMIT 1)";
+    }
+
+    /**
      * Cuenta de login (User) de este colaborador, resuelta por coincidencia de correo —
      * correo_corporativo no es una FK real a users, es el mismo criterio que ya usa
      * User::getCargoAttribute() para el módulo legado (GdoCargo::where('correo_corporativo',
