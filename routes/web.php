@@ -227,6 +227,8 @@ Route::post('users/{user}/copiar-permisos', [UserController::class, 'copiarPermi
     ->name('admin.users.copiar-permisos')->middleware(['auth', 'candirect:admin.users.index']);
 Route::post('users/{user}/bloquear', [UserController::class, 'bloquear'])
     ->name('admin.users.bloquear')->middleware(['auth', 'candirect:admin.users.index']);
+Route::post('users/{user}/tipo', [UserController::class, 'cambiarTipo'])
+    ->name('admin.users.cambiar-tipo')->middleware(['auth', 'candirect:admin.users.index']);
 Route::post('users/{user}/desbloquear', [UserController::class, 'desbloquear'])
     ->name('admin.users.desbloquear')->middleware(['auth', 'candirect:admin.users.index']);
 Route::post('users/{user}/impersonar', [ImpersonarController::class, 'iniciar'])
@@ -933,6 +935,10 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         // Encuesta de satisfacción: destino del enlace firmado del correo (solo el titular)
         Route::get('cliente-encuesta/{encuesta}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'mostrar'])
             ->name('cliente.encuesta.mostrar');
+        // «Calificar» desde Mis Reservas / Pagos: abre (o crea) la encuesta de esa reserva
+        Route::get('cliente-calificar/{reserva}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'abrir'])
+            ->whereNumber('reserva')
+            ->name('cliente.encuesta.abrir');
         Route::post('cliente-encuesta/{encuesta}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'responder'])
             ->middleware('throttle:10,1')
             ->name('cliente.encuesta.responder');
@@ -946,6 +952,10 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         Route::post('resenas/{resena}/rechazar', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'rechazar'])->name('resenas.rechazar');
         Route::post('resenas/{resena}/responder', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'responder'])->name('resenas.responder');
         Route::post('novedades/{novedad}/estado', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'novedadEstado'])->name('novedades.estado');
+        // Panel admin · Encuestas → Preguntas del cuestionario (escritura: rsv.encuestas.configurar)
+        Route::post('encuestas/preguntas', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'store'])->name('encuestas.preguntas.store');
+        Route::post('encuestas/preguntas/{pregunta}', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'update'])->whereNumber('pregunta')->name('encuestas.preguntas.update');
+        Route::post('encuestas/preguntas/{pregunta}/retirar', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'retirar'])->whereNumber('pregunta')->name('encuestas.preguntas.retirar');
 
         // Panel admin · Propiedades → Indicadores: reservas por estado y por inmueble (filtro de periodo)
         Route::get('inmuebles-indicadores', \App\Http\Controllers\Rsv\InmuebleIndicadoresController::class)->name('inmuebles-indicadores');
@@ -1040,6 +1050,12 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         Route::resource('historial-estados', HistorialEstadoController::class)->parameters(['historial-estados' => 'rsvEstadoLog']);
 
         // --- C. Finanzas y Pasarelas de Pago ---
+        // Verificación de pago en un paso: aprobar + confirmar reserva, o rechazar soporte (rsv.pagos.validar)
+        Route::post('transacciones/{rsvTransaccion}/verificar', [TransaccionFinancieraController::class, 'verificar'])
+            ->name('transacciones.verificar');
+        // Un pago aprobado no se elimina: se anula la aprobación (vuelve a Pendiente) con observación
+        Route::post('transacciones/{rsvTransaccion}/anular-aprobacion', [TransaccionFinancieraController::class, 'anularAprobacion'])
+            ->name('transacciones.anular-aprobacion');
         Route::resource('transacciones', TransaccionFinancieraController::class)->parameters(['transacciones' => 'rsvTransaccion']);
         Route::resource('pasarelas', PasarelaController::class)->parameters(['pasarelas' => 'rsvPasarela']);
 

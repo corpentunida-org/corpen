@@ -43,7 +43,28 @@ class ResponderEncuestaRequest extends FormRequest
                 $rules['detalle.' . $p->id] = ['nullable', 'required_if:' . $campo . ',1', 'string', 'max:2000'];
             }
         }
+        // Regla de la calificación: si algún aspecto queda con menos de 4 estrellas, «¿Qué deberíamos
+        // mejorar?» (pregunta de texto con aspecto "mejora") pasa a ser obligatoria.
+        $mejora = $this->route('encuesta')->preguntas()
+            ->first(fn ($p) => $p->tipo === EncuestaPregunta::TIPO_TEXTO && $p->aspecto === 'mejora');
+        if ($mejora && $this->algunaEstrellaBaja()) {
+            $rules['r.' . $mejora->id] = ['required', 'string', 'max:2000'];
+        }
+
         return $rules;
+    }
+
+    /** ¿Alguna pregunta de estrellas respondida con 1, 2 o 3? */
+    private function algunaEstrellaBaja(): bool
+    {
+        $r = (array) $this->input('r', []);
+        foreach ($this->route('encuesta')->preguntas() as $p) {
+            if ($p->tipo === EncuestaPregunta::TIPO_ESTRELLAS && isset($r[$p->id]) && is_numeric($r[$p->id])
+                && (int) $r[$p->id] >= 1 && (int) $r[$p->id] < 4) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function messages(): array

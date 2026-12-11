@@ -838,6 +838,56 @@
             if (btnSi) btnSi.focus();
         }
 
+        // Avisos con el estilo del portal (SweetAlert del layout); sin SweetAlert, alert() nativo.
+        var VERDE = '#3d7a5c';
+        function chkAviso(icono, titulo, texto) {
+            if (window.Swal) {
+                return Swal.fire({ icon: icono, title: titulo, text: texto, confirmButtonText: 'Entendido', confirmButtonColor: VERDE });
+            }
+            alert(titulo + (texto ? '\n\n' + texto : ''));
+            return Promise.resolve();
+        }
+        function chkFecha(iso) {
+            if (!iso) return '—';
+            var p = String(iso).split('-');
+            var meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+            return p.length === 3 ? (parseInt(p[2], 10) + ' ' + meses[parseInt(p[1], 10) - 1] + ' ' + p[0]) : iso;
+        }
+        function chkEsc(s) {
+            var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML;
+        }
+        // Reserva creada: resumen y siguiente paso (si quedó Pendiente, subir el soporte de pago)
+        function chkReservaCreada(res) {
+            res = res || {};
+            var pendiente = /pendien/i.test(res.estado || '');
+            if (!window.Swal) {
+                alert('¡Reserva registrada!' + (res.codigo ? ' Código ' + res.codigo + '.' : '')
+                    + (pendiente ? '\nSube el soporte de pago desde Mis reservas para confirmarla.' : ''));
+                return Promise.resolve();
+            }
+            var html =
+                '<div style="text-align:left; font-size:14px; color:#334155;">' +
+                    '<div style="background:#f0f7f3; border:1px solid #cfe3d8; border-radius:10px; padding:12px 14px; margin-bottom:12px;">' +
+                        (res.codigo ? '<div style="font-size:12px; color:#64748b;">Código de reserva</div><div style="font-weight:800; font-size:17px; color:' + VERDE + '; letter-spacing:.3px;">' + chkEsc(res.codigo) + '</div>' : '') +
+                        (res.inmueble ? '<div style="margin-top:8px;"><i class="bi bi-house-door me-1"></i> ' + chkEsc(res.inmueble) + '</div>' : '') +
+                        ((res.fecha_ini || res.fecha_fin) ? '<div style="margin-top:4px;"><i class="bi bi-calendar-event me-1"></i> ' + chkFecha(res.fecha_ini) + ' &rarr; ' + chkFecha(res.fecha_fin) + '</div>' : '') +
+                    '</div>' +
+                    (pendiente
+                        ? '<div style="background:#fffbeb; border:1px solid #fde68a; border-radius:10px; padding:10px 14px; color:#92400e;"><i class="bi bi-exclamation-triangle me-1"></i> <b>Siguiente paso:</b> sube el soporte de pago desde <b>Mis reservas</b> para confirmarla. Si no se recibe a tiempo, se cancela automáticamente.</div>'
+                        : '') +
+                    '<div style="font-size:12px; color:#94a3b8; margin-top:10px;">Te enviamos un correo con los detalles.</div>' +
+                '</div>';
+            return Swal.fire({
+                icon: 'success',
+                title: '¡Reserva registrada!',
+                html: html,
+                confirmButtonText: '<i class="bi bi-calendar-check me-1"></i> Ver mis reservas',
+                confirmButtonColor: VERDE,
+                allowOutsideClick: false,
+                width: 460
+            });
+        }
+
         document.addEventListener('submit', function (e) {
             var form = e.target;
             if (!form || form.id !== 'cliCheckoutForm') return;
@@ -850,7 +900,7 @@
 
             var terms = document.getElementById('termsCheck');
             if (terms && !terms.checked) {
-                alert('Debes aceptar los lineamientos y condiciones antes de confirmar.');
+                chkAviso('info', 'Falta un paso', 'Debes aceptar los lineamientos y condiciones antes de confirmar.');
                 chkdbg('Intento de reserva bloqueado: faltó check de términos', 'warn');
                 return;
             }
@@ -860,7 +910,7 @@
 
             var selAcomp = document.getElementById('selNumAcompanantes');
             if (selAcomp && selAcomp.value === '') {
-                alert('Selecciona el número de acompañantes (elige "Sin acompañantes" si viajas solo).');
+                chkAviso('info', 'Falta un dato', 'Selecciona el número de acompañantes (elige "Sin acompañantes" si viajas solo).');
                 selAcomp.focus();
                 selAcomp.classList.add('is-invalid');
                 chkdbg('Intento de reserva bloqueado: no se eligió el número de acompañantes', 'warn');
@@ -928,8 +978,7 @@
 
                     return pasoHuespedes.then(function () {
                         chkdbg('Reserva y huéspedes procesados con ÉXITO. Redirigiendo a Mis Reservas...', 'ok');
-                        alert('¡Reserva confirmada con éxito!');
-
+                        return chkReservaCreada(j.reserva).then(function () {
                         // Redirigir siempre a la URL completa del Portal (evitando endpoints /fragmento).
                         // La pestaña la decide la URL (portal.blade.php): tab=mis-reservas.
                         var destino = (root && root.getAttribute('data-redirect')) || window.location.origin + window.location.pathname;
@@ -938,6 +987,7 @@
                             destino += '&reserva_id=' + encodeURIComponent(reservaCreadaId);
                         }
                         window.location.href = destino;
+                        });
                     });
                 }
 
@@ -961,7 +1011,7 @@
                     errorAlert.innerHTML = errorMsg;
                     errorAlert.classList.remove('d-none');
                 } else {
-                    alert('Error:\n' + (j.message || 'Fallo al procesar.'));
+                    chkAviso('error', 'No se pudo registrar la reserva', j.message || 'Fallo al procesar.');
                 }
 
                 if (btn) { btn.disabled = false; if (btnTxt) btnTxt.innerHTML = originalTxt; }

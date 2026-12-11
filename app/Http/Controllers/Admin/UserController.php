@@ -384,6 +384,39 @@ class UserController extends Controller
         return back()->with('success', "{$user->name} fue bloqueado. Ya no podrá iniciar sesión.");
     }
 
+    /**
+     * Tipo de usuario: Asociado (type = ASOCIADO) o Empleado (type = NULL). Normalmente lo fija el
+     * origen de la cuenta (registro propio = asociado; creada por un administrador = empleado);
+     * esto corrige cuentas mal clasificadas, p. ej. un asociado creado a mano que no aparece al
+     * «crear la reserva para otro asociado». No cambia el perfil ni los permisos.
+     */
+    public function cambiarTipo(Request $request, User $user)
+    {
+        $request->validate(['tipo' => 'required|in:asociado,empleado']);
+
+        if ($user->id === auth()->id()) {
+            return back()->with('error', 'No puedes cambiar el tipo de tu propia cuenta.');
+        }
+
+        $nuevo = $request->input('tipo') === 'asociado' ? 'ASOCIADO' : null;
+        if ($user->type === $nuevo) {
+            return back()->with('error', 'El usuario ya es de ese tipo.');
+        }
+        if ($nuevo === 'ASOCIADO' && blank($user->nid)) {
+            return back()->with('error', 'Para marcarlo como asociado primero registra su cédula.');
+        }
+
+        $antes = $user->type === 'ASOCIADO' ? 'Asociado' : 'Empleado';
+        $user->update(['type' => $nuevo]);
+        $despues = $nuevo === 'ASOCIADO' ? 'Asociado' : 'Empleado';
+
+        $this->auditoria("Se cambió el tipo del usuario " . \App\Http\Controllers\AuditoriaController::refUsuario($user)
+            . " de {$antes} a {$despues}");
+
+        return redirect()->route('admin.users.edit', $user->id)
+            ->with('success', "{$user->name} ahora es {$despues}. Revisa que su perfil de acceso corresponda.");
+    }
+
     public function desbloquear(User $user)
     {
         $user->update(['bloqueado' => false]);

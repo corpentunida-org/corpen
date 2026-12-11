@@ -172,6 +172,8 @@
                     </p>
                 </div>
 
+                @include('admin.users.partials.tipo-usuario')
+
                 <div class="ui-danger-zone">
                     <h6 class="fw-bold text-danger mb-1">
                         <i class="bi bi-exclamation-triangle-fill me-2"></i>

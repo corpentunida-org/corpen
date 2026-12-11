@@ -34,6 +34,26 @@ class EncuestaController extends Controller
         ]);
     }
 
+    /**
+     * «Calificar» desde Mis Reservas o Pagos → Reseñas: abre la encuesta de esa reserva (la misma
+     * del correo); si aún no existe y la estadía ya terminó, la crea. Solo el titular.
+     */
+    public function abrir(Request $request, int $reserva, EncuestaService $servicio)
+    {
+        $res = \App\Models\Rsv\Reserva::with('encuesta')->findOrFail($reserva);
+        abort_unless((int) $res->id_user === (int) $request->user()->id, 403, 'Esta reserva no es tuya.');
+
+        if ($res->encuesta) {
+            return redirect()->route('rsv.cliente.encuesta.mostrar', $res->encuesta);
+        }
+        if (!$servicio->esCalificable($res)) {
+            return redirect()->route('rsv.cliente.portal', ['tab' => 'mis-reservas', 'reserva_id' => $res->id])
+                ->with('error', 'Esta reserva todavía no se puede calificar: se califica después de la salida y si la reserva no fue cancelada.');
+        }
+
+        return redirect()->route('rsv.cliente.encuesta.mostrar', $servicio->abrirParaReserva($res));
+    }
+
     /** Ficha pública del inmueble (JSON): promedio, barras por aspecto y reseñas aprobadas paginadas. */
     public function resenasInmueble(Request $request, int $inmueble, \App\Services\Rsv\ResenaService $resenas)
     {

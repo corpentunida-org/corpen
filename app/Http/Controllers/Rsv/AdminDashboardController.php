@@ -130,12 +130,8 @@ class AdminDashboardController extends Controller
                 }
                 $tabBloqueos = $clsBloqueo ? $clsBloqueo::count() : 0;
 
-                foreach (['precio_total', 'total', 'monto_total', 'valor_total'] as $colTry) {
-                    try {
-                        $tabFinanzas = Reserva::sum($colTry);
-                        break;
-                    } catch (\Throwable $e) { continue; }
-                }
+                // Total recaudado: solo pagos APROBADOS (antes sumaba el valor de todas las reservas)
+                $tabFinanzas = $this->totalRecaudado(null);
 
                 $tabAuditoria = method_exists($auditoria, 'total') ? $auditoria->total() : $auditoria->count();
 
@@ -154,6 +150,7 @@ class AdminDashboardController extends Controller
                 $soportesTotalInmueble        = $tabSoportesTotal;
                 $soportesSinResponderInmueble = $tabSoportesSinResponder;
                 $soportesRespondidosInmueble  = $tabSoportesRespondidos;
+                $tabFinanzas = $this->totalRecaudado((int) $inmuebleId);
 
                 $reservas = Reserva::with(['user', 'status', 'inmueble'])
                     ->where('id_rsv_catalogo_inmueble', $inmuebleId)
@@ -299,6 +296,23 @@ class AdminDashboardController extends Controller
         }
     }
 
+    /**
+     * Total recaudado para el indicador de «Verificación de Pago»: suma SOLO los pagos aprobados
+     * (mismos valores que la pestaña: aprobado/completado/pagado/ok), sin anulados ni borrados.
+     * Los pagos del sistema anterior (estado "0") no cuentan hasta que se definan.
+     */
+    private function totalRecaudado(?int $inmuebleId): float
+    {
+        try {
+            return (float) TransaccionFinanciera::query()
+                ->whereRaw("LOWER(TRIM(estado_pago)) IN ('aprobado', 'completado', 'pagado', 'ok')")
+                ->when($inmuebleId, fn ($q) => $q->whereHas('reserva', fn ($r) => $r->where('id_rsv_catalogo_inmueble', $inmuebleId)))
+                ->sum('monto');
+        } catch (Throwable $e) {
+            Log::warning('Rsv total recaudado: ' . $e->getMessage());
+            return 0.0;
+        }
+    }
 
     // =========================================================================
     // TAB INICIO / RESUMEN

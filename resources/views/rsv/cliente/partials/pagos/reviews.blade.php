@@ -51,6 +51,7 @@
                 }
             }
 
+            // Una sola calificación por reserva (todos los aspectos en un envío)
             $idsResenadas = $misReviews->map(function ($rv) {
                 return $rv->id_rsv_reservas ?? $rv->id_rsv_reserva ?? $rv->reserva_id ?? null;
             })->filter()->unique()->all();
@@ -77,6 +78,18 @@
             $pgRevErrores[] = $e->getMessage();
         }
 
+        // Por calificar: se califica con la MISMA encuesta del correo. Entran las que tienen la
+        // encuesta abierta o que, sin encuesta aún, ya terminaron en un estado calificable.
+        $porCalificar = collect();
+        try {
+            $encSrvPr = app(\App\Services\Rsv\EncuestaService::class);
+            $porCalificar = $elegibles->loadMissing('encuesta')
+                ->filter(fn ($r) => $r->encuesta ? $r->encuesta->estaAbierta() : $encSrvPr->esCalificable($r))
+                ->values();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('cli.pagos.reviews porCalificar: ' . $e->getMessage());
+        }
+
         // 2. Tipos de Receptor para el formulario de calificación
         $tiposReceptorList = collect();
         $tipoReceptorDefaultId = 1;
@@ -86,6 +99,18 @@
                 $tipoReceptorDefaultId = optional($tiposReceptorList->first())->id ?? 1;
             }
         } catch (\Throwable $e) {}
+
+        // Receptor por defecto de cada reserva: el administrador de SU inmueble (mismo criterio que
+        // mis-reservas/activas-pasadas). Sin coincidencia, el primero del catálogo.
+        $normRec = fn ($s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower(\Illuminate\Support\Str::ascii((string) $s)));
+        $receptorPorReserva = function ($reserva) use ($tiposReceptorList, $tipoReceptorDefaultId, $normRec) {
+            $inmNom = $normRec(optional($reserva->inmueble)->name ?? '');
+            if ($inmNom === '') {
+                return $tipoReceptorDefaultId;
+            }
+            $match = $tiposReceptorList->first(fn ($t) => str_contains($normRec($t->nombre ?? $t->name ?? ''), $inmNom));
+            return $match->id ?? $tipoReceptorDefaultId;
+        };
 
         // 3. Rutas de fragmento y guardado
         $rutaFragmento = '';
@@ -104,21 +129,38 @@
             }
         }
 
+        // null = calificación sin estrellas (solo comentario): no cuenta en promedio ni en conteos ★.
         $obtenerPuntos = function ($rev) {
-            $p = $rev->puntuacion ?? $rev->calificacion ?? $rev->rating ?? 5;
-            return max(1, min(5, (int) $p));
+            $p = $rev->puntuacion ?? $rev->calificacion ?? $rev->rating ?? null;
+            return $p === null ? null : max(1, min(5, (int) $p));
         };
+
+        // Una tarjeta por reserva: la fila «General» (lleva el comentario) más las estrellas de los
+        // demás aspectos. Las calificaciones antiguas de un solo aspecto se muestran tal cual.
+        $tarjetasRev = $misReviews
+            ->groupBy(fn ($rv) => $rv->id_rsv_reservas ?? $rv->id_rsv_reserva ?? $rv->reserva_id ?? ('rv' . $rv->id))
+            ->map(function ($grupo) {
+                $principal = $grupo->first(fn ($rv) => method_exists($rv, 'esGeneral') && $rv->esGeneral()) ?? $grupo->first();
+                $principal->setRelation('aspectosRev', $grupo->reject(fn ($rv) => $rv->is($principal))->values());
+                return $principal;
+            })->values();
 
         $sumaPuntos = 0;
         $conteos = [
-            'all'     => $misReviews->count(),
+            'all'     => $tarjetasRev->count(),
             'alta'    => 0, // 5 estrellas
             'media'   => 0, // 4 o menos
             'pending' => $elegibles->count(),
         ];
 
-        foreach ($misReviews as $rvItem) {
+        $conEstrellas = 0;
+        // Promedio y conteos sobre la calificación general de cada reserva
+        foreach ($tarjetasRev as $rvItem) {
             $pts = $obtenerPuntos($rvItem);
+            if ($pts === null) {
+                continue;
+            }
+            $conEstrellas++;
             $sumaPuntos += $pts;
             if ($pts >= 5) {
                 $conteos['alta']++;
@@ -127,7 +169,7 @@
             }
         }
 
-        $promedio = $misReviews->count() > 0 ? round($sumaPuntos / $misReviews->count(), 1) : 0.0;
+        $promedio = $conEstrellas > 0 ? round($sumaPuntos / $conEstrellas, 1) : 0.0;
 
         $pgRevDbgData = [
             'version'     => 'PG-REV-v2-DBG',
@@ -267,9 +309,9 @@
 
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <input type="text" id="prSearchInput" class="pr-input-ctrl" placeholder="Buscar reseña o #cód…">
-                @if($rutaStoreReview && $elegibles->isNotEmpty())
+                @if($porCalificar->isNotEmpty())
                     <button type="button" class="pr-btn-accent" id="prBtnToggleForm">
-                        <i class="bi bi-plus-circle"></i> Calificar estadía ({{ $elegibles->count() }})
+                        <i class="bi bi-plus-circle"></i> Calificar estadía ({{ $porCalificar->count() }})
                     </button>
                 @endif
             </div>
@@ -277,111 +319,48 @@
 
         <div id="prMainAlert" class="d-none"></div>
 
-        {{-- PANEL DESPLEGABLE PARA REGISTRAR NUEVA CALIFICACIÓN SIN RECARGAR PÁGINA --}}
-        @if($rutaStoreReview && $elegibles->isNotEmpty())
+        {{-- POR CALIFICAR: cada estadía abre la MISMA encuesta del correo (preguntas de Encuestas → Preguntas) --}}
+        @if($porCalificar->isNotEmpty())
             <div id="prNewReviewBox" class="p-3 mb-3 rounded-3 border {{ $misReviews->isEmpty() ? '' : 'd-none' }}"
                  style="background:var(--head); border-color:var(--accent-bd) !important;">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <span class="val" style="color:var(--accent);">
-                        <i class="bi bi-award me-1"></i> Evaluar Estadía ({{ $elegibles->count() }} disponible(s) por calificar)
+                        <i class="bi bi-award me-1"></i> Estadías por calificar ({{ $porCalificar->count() }})
                     </span>
                     <button type="button" class="btn-close" style="font-size:8px;" id="prBtnCloseForm"></button>
                 </div>
-
-                <form id="cliRevForm" action="{{ $rutaStoreReview }}" method="POST">
-                    @csrf
-                    <input type="hidden" name="_ajax" value="1">
-                    <input type="hidden" name="id_user" value="{{ $uid }}">
-                    <input type="hidden" name="id_user_autor" value="{{ $uid }}">
-                    <input type="hidden" name="user_id" value="{{ $uid }}">
-
-                    <div class="row g-2 align-items-end">
-                        <div class="col-12 col-md-4">
-                            <label class="lbl d-block mb-1">Reserva a Evaluar *</label>
-                            <select name="id_rsv_reservas" id="prSelectReserva" class="form-select form-select-sm" style="font-size:9px;" required
-                                    onchange="var f=this.form; f.querySelector('[name=id_rsv_reserva]').value=this.value; f.querySelector('[name=reserva_id]').value=this.value;">
-                                @foreach($elegibles as $rEl)
-                                    @php
-                                        $elFi = $rEl->fecha_inicio ? \Carbon\Carbon::parse($rEl->fecha_inicio)->format('d/m/y') : '—';
-                                        $elSt = optional($rEl->status)->name ?? 'Registrada';
-                                    @endphp
-                                    <option value="{{ $rEl->id }}" data-cod="{{ $rEl->codigo_reserva }}">
-                                        #{{ $rEl->codigo_reserva }} · {{ optional($rEl->inmueble)->name ?? 'Inmueble' }} ({{ $elFi }}) [{{ $elSt }}]
-                                    </option>
-                                @endforeach
-                            </select>
-                            <input type="hidden" name="id_rsv_reserva" value="{{ optional($elegibles->first())->id }}">
-                            <input type="hidden" name="reserva_id" value="{{ optional($elegibles->first())->id }}">
+                @foreach($porCalificar as $rEl)
+                    @php
+                        $elFi = $rEl->fecha_inicio ? \Carbon\Carbon::parse($rEl->fecha_inicio)->format('d/m/Y') : '—';
+                        $elFf = $rEl->fecha_fin ? \Carbon\Carbon::parse($rEl->fecha_fin)->format('d/m/Y') : '—';
+                    @endphp
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-2" style="border-bottom:1px dashed var(--grid); font-size:10px;">
+                        <div>
+                            <b>{{ optional($rEl->inmueble)->name ?? 'Inmueble' }}</b> · #{{ $rEl->codigo_reserva }}
+                            <div class="sub">{{ $elFi }} al {{ $elFf }}@if($rEl->encuesta) · responde hasta el {{ $rEl->encuesta->vence_at->format('d/m/Y') }}@endif</div>
                         </div>
-
-                        <div class="col-6 col-md-3">
-                            <label class="lbl d-block mb-1">Receptor</label>
-                            @if($tiposReceptorList->isNotEmpty())
-                                <select name="id_rsv_tipo_receptor" class="form-select form-select-sm" style="font-size:9px;" required
-                                        onchange="this.form.querySelector('[name=id_rsv_tipos_receptor]').value = this.value">
-                                    @foreach($tiposReceptorList as $tr)
-                                        <option value="{{ $tr->id }}">{{ $tr->nombre ?? $tr->name ?? ('Área #' . $tr->id) }}</option>
-                                    @endforeach
-                                </select>
-                                <input type="hidden" name="id_rsv_tipos_receptor" value="{{ $tipoReceptorDefaultId }}">
-                            @else
-                                <input type="hidden" name="id_rsv_tipo_receptor" value="{{ $tipoReceptorDefaultId }}">
-                                <input type="hidden" name="id_rsv_tipos_receptor" value="{{ $tipoReceptorDefaultId }}">
-                                <input type="text" class="form-control form-control-sm" style="font-size:9px;" value="Estadía General" disabled>
-                            @endif
-                        </div>
-
-                        <div class="col-6 col-md-2">
-                            <label class="lbl d-block mb-1">Aspecto</label>
-                            <select name="tipo_evaluacion" class="form-select form-select-sm" style="font-size:9px;" required>
-                                <option value="General">General</option>
-                                <option value="Inmueble">Inmueble</option>
-                                <option value="Limpieza">Limpieza</option>
-                                <option value="Atencion">Atención</option>
-                            </select>
-                        </div>
-
-                        <div class="col-12 col-md-3 text-md-center">
-                            <label class="lbl d-block mb-1">Puntuación *</label>
-                            <div class="pr-star-group">
-                                @for($s = 5; $s >= 1; $s--)
-                                    <input type="radio" id="prStar_{{ $s }}" name="puntuacion" value="{{ $s }}" {{ $s === 5 ? 'checked' : '' }}
-                                           onchange="this.form.querySelector('[name=calificacion]').value = this.value" required>
-                                    <label for="prStar_{{ $s }}" title="{{ $s }} estrellas"><i class="bi bi-star-fill"></i></label>
-                                @endfor
-                            </div>
-                            <input type="hidden" name="calificacion" value="5">
-                        </div>
-
-                        <div class="col-12 col-md-9 mt-2">
-                            <label class="lbl d-block mb-1">Comentario de tu experiencia *</label>
-                            <input type="text" name="comentario" class="form-control form-control-sm" style="font-size:9px;"
-                                   placeholder="Describe cómo estuvo el inmueble, la limpieza y la atención recibida…" required maxlength="600">
-                        </div>
-
-                        <div class="col-12 col-md-3 mt-2">
-                            <button type="submit" class="pr-btn-accent w-100 justify-content-center" id="prBtnSubmitRev" style="height:29px;">
-                                <i class="bi bi-check2-circle"></i> Publicar Reseña
-                            </button>
-                        </div>
+                        <a href="{{ route('rsv.cliente.encuesta.abrir', $rEl->id) }}" class="pr-btn-accent text-decoration-none">
+                            <i class="bi bi-star-fill"></i> Calificar mi estadía
+                        </a>
                     </div>
-                </form>
+                @endforeach
+                <div class="sub mt-2">Las calificaciones que respondas quedan en la pestaña <b>Reseñas</b>.</div>
             </div>
         @endif
 
         {{-- LISTADO DE RESEÑAS PUBLICADAS --}}
         <div id="prReviewsList">
-            @forelse($misReviews as $rev)
+            @forelse($tarjetasRev as $rev)
                 @php
                     $pts       = $obtenerPuntos($rev);
-                    $stGrp     = $pts >= 5 ? 'alta' : 'media';
+                    $stGrp     = $pts === null ? 'sin' : ($pts >= 5 ? 'alta' : 'media');
                     $resObj    = $rev->reserva;
                     $resId     = $resObj->id ?? $rev->id_rsv_reservas ?? $rev->reserva_id ?? null;
                     $resCod    = $resObj->codigo_reserva ?? ($resId ? '#' . $resId : 'S/C');
                     $inmObj    = $rev->inmueble ?? optional($resObj)->inmueble;
                     $inmNom    = optional($inmObj)->name ?? 'Propiedad Evaluada';
                     $recNom    = optional($rev->tipoReceptor)->nombre ?? optional($rev->tipoReceptor)->name ?? ($rev->tipo_evaluacion ?? 'Estadía General');
-                    $aspecto   = $rev->tipo_evaluacion ?? null;
+                    $aspecto   = $rev->aspecto_nombre;
                     $coment    = trim((string) ($rev->comentario ?? ''));
                     $fechaFmt  = optional($rev->created_at)->format('d/m/Y h:i A') ?? '—';
                 @endphp
@@ -404,14 +383,31 @@
                         </div>
 
                         <div class="d-flex align-items-center gap-2">
-                            <span class="pr-stars" title="{{ $pts }} de 5 estrellas">
-                                @for($s = 1; $s <= 5; $s++)
-                                    <i class="bi bi-star-fill {{ $s <= $pts ? 'filled' : '' }}"></i>
-                                @endfor
-                            </span>
+                            @if($pts === null)
+                                <span class="sub" title="Calificación sin estrellas: no cuenta en el promedio">Sin estrellas</span>
+                            @else
+                                <span class="pr-stars" title="{{ $pts }} de 5 estrellas">
+                                    @for($s = 1; $s <= 5; $s++)
+                                        <i class="bi bi-star-fill {{ $s <= $pts ? 'filled' : '' }}"></i>
+                                    @endfor
+                                </span>
+                            @endif
                             <span class="sub">{{ $fechaFmt }}</span>
                         </div>
                     </div>
+
+                    @if($rev->aspectosRev->isNotEmpty())
+                        <div class="d-flex flex-wrap gap-3 mt-1" style="font-size:9px;">
+                            @foreach($rev->aspectosRev as $asp)
+                                @php $ptsA = $obtenerPuntos($asp); @endphp
+                                <span class="sub">{{ $asp->aspecto_nombre }}:
+                                    @if($ptsA === null) sin estrellas
+                                    @else <span class="pr-stars">@for($s = 1; $s <= 5; $s++)<i class="bi bi-star-fill {{ $s <= $ptsA ? 'filled' : '' }}"></i>@endfor</span>
+                                    @endif
+                                </span>
+                            @endforeach
+                        </div>
+                    @endif
 
                     @if($coment !== '')
                         <div class="sub mt-1" style="color:var(--ink-2); font-size:9px;">
@@ -675,6 +671,27 @@
                 }, 350);
             }
         });
+
+        // Calificación: estrellas opcionales; sin estrellas o con menos de 4, comentario obligatorio
+        // (mismo criterio que ReviewController@store y que mis-reservas/activas-pasadas).
+        // Recorre todos los aspectos (radios «aspectos[Clave]»); misma función que en activas-pasadas.
+        window.apRevEstrellas = window.apRevEstrellas || function (form) {
+            if (!form) return;
+            var minimo = 0;
+            form.querySelectorAll('.js-rev-asp').forEach(function (fila) {
+                var sel = fila.querySelector('input[type=radio]:checked');
+                var v = sel ? parseInt(sel.value, 10) : 0;
+                if (v && (!minimo || v < minimo)) minimo = v;
+                var q = fila.querySelector('.js-rev-quitar');
+                if (q) q.classList.toggle('d-none', !v);
+            });
+            var c = form.querySelector('[name=comentario]');
+            if (c) {
+                c.required = !minimo || minimo < 4;
+                c.placeholder = !minimo ? 'Cuéntanos tu experiencia (obligatorio si no eliges estrellas)'
+                    : (minimo < 4 ? 'Algún aspecto tiene menos de 4 estrellas: cuéntanos qué pasó (obligatorio)' : 'Comentario (opcional)');
+            }
+        };
 
         // Envío AJAX de nueva reseña
         document.addEventListener('submit', function (e) {

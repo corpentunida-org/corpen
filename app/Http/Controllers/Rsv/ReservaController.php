@@ -1001,6 +1001,18 @@ class ReservaController extends Controller
             $estadoAnterior = $reserva->id_rsv_statuses;
             $nuevoEstado = $validatedData['id_rsv_statuses'];
 
+            // Una reserva cancelada, incumplida, rechazada o anulada no cambia de estado; solo un
+            // administrador del módulo (rsv.config.gestionar, rol rsv.admin) puede reabrirla.
+            $nombreAnterior = mb_strtolower((string) Status::whereKey($estadoAnterior)->value('name'));
+            $cerradaDefinitiva = false;
+            foreach (['cancel', 'incumpl', 'rechaz', 'anul'] as $k) {
+                if (str_contains($nombreAnterior, $k)) { $cerradaDefinitiva = true; break; }
+            }
+            if ($cerradaDefinitiva && !\App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::CONFIG)) {
+                return \App\Services\Rsv\RsvAcceso::denegado('La reserva está ' . $nombreAnterior
+                    . ' y ya no se puede cambiar de estado. Comunícate con un administrador del módulo de reservas.');
+            }
+
             // Cancelar exige permiso propio (la ruta ya exige rsv.reservas.gestionar)
             $nombreNuevo = mb_strtolower((string) Status::whereKey($nuevoEstado)->value('name'));
             if (str_contains($nombreNuevo, 'cancel')

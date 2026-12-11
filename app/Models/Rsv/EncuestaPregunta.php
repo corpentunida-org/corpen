@@ -33,6 +33,36 @@ class EncuestaPregunta extends Model
         'relacion_aporte' => 'Aporte vs. experiencia',
     ];
 
+    public const TIPOS_NOMBRE = [
+        self::TIPO_ESTRELLAS => 'Estrellas (1 a 5)',
+        self::TIPO_ESCALA    => 'Escala 0 a 10',
+        self::TIPO_SI_NO     => 'Sí / No',
+        self::TIPO_TEXTO     => 'Texto libre',
+    ];
+
+    /**
+     * Aspectos con efecto en el sistema. general, nps y danos son únicos entre las vigentes y
+     * exigen un tipo fijo (ver TIPO_DE_ASPECTO). Sin aspecto = pregunta informativa.
+     */
+    public const TIPO_DE_ASPECTO = [
+        self::ASPECTO_GENERAL => self::TIPO_ESTRELLAS,
+        self::ASPECTO_NPS     => self::TIPO_ESCALA,
+        self::ASPECTO_DANOS   => self::TIPO_SI_NO,
+    ];
+
+    /** Etiquetas de todos los aspectos que el panel permite asignar. */
+    public static function aspectosNombre(): array
+    {
+        return [self::ASPECTO_GENERAL => 'Calificación general (reseña pública)']
+            + self::ASPECTOS_CALIFICABLES
+            + [
+                self::ASPECTO_NPS   => 'Recomendación (NPS)',
+                'gusto'             => 'Lo que más gustó',
+                'mejora'            => 'Qué mejorar',
+                self::ASPECTO_DANOS => 'Daños / novedades (abre novedad)',
+            ];
+    }
+
     protected $fillable = [
         'texto', 'tipo', 'aspecto', 'obligatoria', 'detalle_si', 'orden', 'version_desde', 'version_hasta',
     ];

@@ -7,6 +7,9 @@ use App\Models\Maestras\MaeTerceros;
 use App\Models\Maestras\MaeTipo;
 use App\Models\Maestras\MaeCongregacion;
 use App\Models\Maestras\MaeDistritos;
+use App\Models\Maestras\EstadoCivil;
+use App\Models\Maestras\Parentesco;
+use App\Models\Maestras\TipoDocumento;
 use App\Models\Soportes\ScpUsuario;
 use App\Models\Interacciones\Interaction;
 use App\Models\Vistas\VisitaCorpen;
@@ -178,6 +181,18 @@ class MaeTercerosController extends Controller
     }
 
     /**
+     * Catálogos de las listas del formulario (mismos que usa SGRH sobre MaeTerceros).
+     */
+    private function catalogosFormulario(): array
+    {
+        return [
+            'tiposDocumento' => TipoDocumento::orderBy('codigo')->pluck('nombre', 'codigo'),
+            'estadosCiviles' => EstadoCivil::orderBy('codigo')->pluck('nombre', 'codigo'),
+            'parentescos' => Parentesco::orderBy('code')->pluck('name', 'code'),
+        ];
+    }
+
+    /**
      * Mostrar formulario para crear un nuevo tercero.
      */
     public function create()
@@ -186,7 +201,7 @@ class MaeTercerosController extends Controller
         $congregacion = MaeCongregacion::all();
         $distritos = MaeDistritos::all();
         $tercero = new MaeTerceros(); // objeto vacío para el formulario
-        return view('maestras.terceros.create', compact('tercero', 'tipos', 'congregacion', 'distritos'));
+        return view('maestras.terceros.create', array_merge(compact('tercero', 'tipos', 'congregacion', 'distritos'), $this->catalogosFormulario()));
     }
 
     /**
@@ -243,7 +258,7 @@ class MaeTercerosController extends Controller
         // Cargar relaciones necesarias
         $tercero->load(['congregacion', 'maeTipos', 'distrito', 'scpUsuarios', 'interactions', 'visitasCorpen']);
 
-        return view('maestras.terceros.edit', compact('tercero', 'tipos', 'congregacion', 'distritos'));
+        return view('maestras.terceros.edit', array_merge(compact('tercero', 'tipos', 'congregacion', 'distritos'), $this->catalogosFormulario()));
     }
 
     /**

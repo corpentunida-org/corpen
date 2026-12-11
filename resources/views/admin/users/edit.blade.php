@@ -415,6 +415,8 @@
 
                 @include('admin.users.partials.revocar-perfil')
 
+                @include('admin.users.partials.tipo-usuario')
+
                 <!-- Zona de Peligro: Acceso -->
                 <div class="ui-danger-zone shadow-sm mt-4">
                     <div class="row align-items-center">

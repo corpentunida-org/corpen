@@ -102,6 +102,19 @@
             }
         } catch (\Throwable $e) {}
 
+        // Receptor por defecto de cada reserva: el administrador de SU inmueble («Administrador
+        // Santamarta» para Santa Marta, «… Armenia» para Armenia). Se compara sin tildes, espacios ni
+        // mayúsculas; si ningún receptor nombra el inmueble, queda el primero del catálogo.
+        $normRec = fn ($s) => preg_replace('/[^a-z0-9]/', '', mb_strtolower(\Illuminate\Support\Str::ascii((string) $s)));
+        $receptorPorReserva = function ($reserva) use ($tiposReceptor, $tipoReceptorDefaultId, $normRec) {
+            $inmNom = $normRec(optional($reserva->inmueble)->name ?? '');
+            if ($inmNom === '') {
+                return $tipoReceptorDefaultId;
+            }
+            $match = $tiposReceptor->first(fn ($t) => str_contains($normRec($t->nombre ?? $t->name ?? ''), $inmNom));
+            return $match->id ?? $tipoReceptorDefaultId;
+        };
+
         $pillSt = function ($name) {
             $s = mb_strtolower((string) $name);
             if (str_contains($s, 'cancela') || str_contains($s, 'anula') || str_contains($s, 'rechaz') || str_contains($s, 'incumpl') || str_contains($s, 'no show')) return 'danger';
@@ -473,9 +486,12 @@
                 $txList        = $r->relationLoaded('transacciones') ? $r->transacciones->sortByDesc(fn ($t) => [$t->created_at, $t->id])->values() : collect();
                 $msgList       = $r->relationLoaded('mensajes') ? $r->mensajes->sortBy('created_at') : collect();
                 $revList       = $r->relationLoaded('reviews') ? $r->reviews : collect();
-                $miReview      = $revList->where('id_user_autor', $uid)->first()
-                              ?? $revList->where('id_user', $uid)->first()
-                              ?? $revList->first();
+                // Una sola calificación por reserva (todos los aspectos + un comentario): si ya hay filas
+                // del asociado se muestra el resumen; si no, el formulario.
+                $misReviews    = $revList->filter(fn ($rv) => (int) $rv->id_user_autor === (int) $uid)->sortBy('created_at')->values();
+                // Las canceladas/anuladas/rechazadas no se califican (mismo criterio que ReviewController)
+                $stRev          = mb_strtolower((string) (optional($r->status)->name ?? ''));
+                $puedeCalificar = !(str_contains($stRev, 'cancela') || str_contains($stRev, 'anula') || str_contains($stRev, 'rechaz'));
 
                 $montoTotal = (float) ($r->monto_total ?? 0);
                 $montoPagado = (float) $txList->filter(function($tx) {
@@ -728,6 +744,7 @@
                                         <i class="bi bi-chat-dots me-1"></i> Soporte (<span class="js-msg-cnt-tab-{{ $r->id }}">{{ $msgList->count() }}</span>)
                                     </button>
                                 </li>
+                                @if($puedeCalificar)
                                 <li class="nav-item" role="presentation">
                                     <button class="nav-link py-2 px-2 border-0 js-ap-modal-tab"
                                             data-tab-name="Calificar" data-reserva-cod="{{ $r->codigo_reserva }}"
@@ -735,6 +752,7 @@
                                         <i class="bi bi-star me-1"></i> Calificar
                                     </button>
                                 </li>
+                                @endif
                             </ul>
                         </div>
 
@@ -1114,82 +1132,63 @@
 
                                 {{-- TAB 5: CALIFICACIÓN (REVIEW) --}}
                                 <div class="tab-pane fade" id="exp-review-{{ $r->id }}" role="tabpanel">
-                                    @if($miReview)
-                                        <div class="p-3 bg-white border rounded-3 text-center" style="border-color:var(--grid) !important;">
-                                            <div class="mb-1" style="font-size:16px; color:#f59e0b;">
-                                                @for($i = 1; $i <= 5; $i++)
-                                                    <i class="bi {{ $i <= (int)$miReview->puntuacion ? 'bi-star-fill' : 'bi-star' }}"></i>
-                                                @endfor
-                                            </div>
-                                            <p class="val mb-1">"{{ $miReview->comentario ?? 'Sin comentario.' }}"</p>
-                                            <span class="sub">{{ optional($miReview->created_at)->format('d/m/Y') }}</span>
+                                    {{-- Calificación ya hecha: estrellas por aspecto y el comentario único (el JS la arma igual al guardar) --}}
+                                    @php $revComentario = optional($misReviews->first(fn ($rv) => $rv->esGeneral()))->comentario; @endphp
+                                    <div class="p-3 bg-white border rounded-3 js-rev-hechas-{{ $r->id }} {{ $misReviews->isEmpty() ? 'd-none' : '' }}" style="border-color:var(--grid) !important; font-size:11.5px;">
+                                        <div class="mb-2"><i class="bi bi-check-circle-fill text-success me-1"></i> <b>¡Gracias por calificar tu estadía!</b></div>
+                                        <div class="js-rev-hechas-lista">
+                                            @foreach(\App\Models\Rsv\Review::ASPECTOS as $aspK => $aspTxt)
+                                                @php $rvA = $misReviews->first(fn ($rv) => strcasecmp((string) ($rv->tipo_evaluacion ?: 'general'), $aspK) === 0); @endphp
+                                                @continue(!$rvA)
+                                                <div class="d-flex justify-content-between py-1" style="border-bottom:1px dashed var(--grid);">
+                                                    <span>{{ $aspTxt }}</span>
+                                                    <span style="white-space:nowrap; color:#f59e0b;">
+                                                        @if($rvA->puntuacion === null)
+                                                            <span class="sub">Sin estrellas</span>
+                                                        @else
+                                                            @for($i = 1; $i <= 5; $i++)<i class="bi {{ $i <= (int) $rvA->puntuacion ? 'bi-star-fill' : 'bi-star' }}"></i>@endfor
+                                                        @endif
+                                                    </span>
+                                                </div>
+                                            @endforeach
                                         </div>
-                                    @else
-                                        <div class="p-3 bg-white border rounded-3" style="border-color:var(--grid) !important;">
-                                            <div id="apRevAlert_{{ $r->id }}" class="d-none"></div>
+                                        <div class="sub mt-2 js-rev-hechas-com">"{{ $revComentario ?: 'Sin comentario.' }}"</div>
+                                    </div>
 
-                                            @if($rutaStoreReview)
-                                                <form action="{{ $rutaStoreReview }}" method="POST"
-                                                      class="js-ap-ajax-form"
-                                                      data-tipo="review"
-                                                      data-reserva-id="{{ $r->id }}"
-                                                      data-reserva="{{ $r->codigo_reserva }}">
-                                                    @csrf
-                                                    <input type="hidden" name="_ajax" value="1">
-                                                    <input type="hidden" name="id_rsv_reservas" value="{{ $r->id }}">
-                                                    <input type="hidden" name="id_rsv_reserva" value="{{ $r->id }}">
-                                                    <input type="hidden" name="reserva_id" value="{{ $r->id }}">
-                                                    <input type="hidden" name="id_user" value="{{ $uid }}">
-                                                    <input type="hidden" name="id_user_autor" value="{{ $uid }}">
-                                                    <input type="hidden" name="user_id" value="{{ $uid }}">
-
-                                                    <div class="row g-2 mb-2">
-                                                        <div class="col-12 col-sm-6">
-                                                            <label class="lbl d-block mb-1">Receptor</label>
-                                                            @if($tiposReceptor->count() > 0)
-                                                                <select name="id_rsv_tipo_receptor" class="form-select form-select-sm" style="font-size:11.5px;" required
-                                                                        onchange="this.form.querySelector('[name=id_rsv_tipos_receptor]').value = this.value">
-                                                                    @foreach($tiposReceptor as $tr)
-                                                                        <option value="{{ $tr->id }}">{{ $tr->nombre ?? $tr->name ?? ('Receptor #' . $tr->id) }}</option>
-                                                                    @endforeach
-                                                                </select>
-                                                                <input type="hidden" name="id_rsv_tipos_receptor" value="{{ $tipoReceptorDefaultId }}">
-                                                            @else
-                                                                <input type="hidden" name="id_rsv_tipo_receptor" value="{{ $tipoReceptorDefaultId }}">
-                                                                <input type="hidden" name="id_rsv_tipos_receptor" value="{{ $tipoReceptorDefaultId }}">
-                                                                <input type="text" class="form-control form-control-sm" style="font-size:11.5px;" value="Estadía General" disabled>
-                                                            @endif
-                                                        </div>
-                                                        <div class="col-12 col-sm-6">
-                                                            <label class="lbl d-block mb-1">Aspecto</label>
-                                                            <select name="tipo_evaluacion" class="form-select form-select-sm" style="font-size:11.5px;" required>
-                                                                <option value="General">Estadía General</option>
-                                                                <option value="Inmueble">Inmueble</option>
-                                                                <option value="Limpieza">Limpieza</option>
-                                                                <option value="Atencion">Atención</option>
-                                                            </select>
-                                                        </div>
-                                                    </div>
-
-                                                    <div class="mb-2 text-center">
-                                                        <div class="ap-star-group">
-                                                            @for($s = 5; $s >= 1; $s--)
-                                                                <input type="radio" id="star_{{ $r->id }}_{{ $s }}" name="puntuacion" value="{{ $s }}" {{ $s === 5 ? 'checked' : '' }}
-                                                                       onchange="this.form.querySelector('[name=calificacion]').value = this.value" required>
-                                                                <label for="star_{{ $r->id }}_{{ $s }}"><i class="bi bi-star-fill"></i></label>
-                                                            @endfor
-                                                        </div>
-                                                        <input type="hidden" name="calificacion" value="5">
-                                                    </div>
-
-                                                    <div class="mb-2">
-                                                        <textarea name="comentario" rows="2" class="form-control form-control-sm" style="font-size:11.5px;" placeholder="Escribe un breve comentario…" required></textarea>
-                                                    </div>
-
-                                                    <button type="submit" class="btn-mini btn-mini-accent w-100 justify-content-center py-2">
-                                                        Guardar Calificación
-                                                    </button>
-                                                </form>
+                                    {{-- Calificar = la MISMA encuesta del correo (preguntas de Encuestas → Preguntas).
+                                         Las calificaciones viejas de esta pestaña (rsv_reviews) se siguen mostrando arriba. --}}
+                                    @if($misReviews->isEmpty() && $puedeCalificar)
+                                        @php
+                                            $encC = $r->encuesta;
+                                            $finC = $r->fecha_fin ? \Carbon\Carbon::parse($r->fecha_fin) : null;
+                                            $calificableC = $encC ? false : app(\App\Services\Rsv\EncuestaService::class)->esCalificable($r);
+                                            $inmC = optional($r->inmueble)->name ?? 'el inmueble';
+                                        @endphp
+                                        <div class="p-3 bg-white border rounded-3 text-center" style="border-color:var(--grid) !important; font-size:12px;">
+                                            @if($encC && $encC->estado === \App\Models\Rsv\Encuesta::RESPONDIDA)
+                                                <div class="mb-2"><i class="bi bi-check-circle-fill text-success me-1"></i>
+                                                    <b>¡Gracias! Ya calificaste tu estadía</b>{{ $encC->respondida_at ? ' el ' . $encC->respondida_at->format('d/m/Y') : '' }}.</div>
+                                                <a href="{{ route('rsv.cliente.encuesta.mostrar', $encC) }}" class="btn-mini text-decoration-none">
+                                                    <i class="bi bi-eye"></i> Ver mi calificación
+                                                </a>
+                                            @elseif($encC && $encC->estaAbierta())
+                                                <div class="mb-2">Califica tu estadía en <b>{{ $inmC }}</b>.
+                                                    <div class="sub">Tienes hasta el <b>{{ $encC->vence_at->format('d/m/Y') }}</b>.</div></div>
+                                                <a href="{{ route('rsv.cliente.encuesta.mostrar', $encC) }}" class="btn-mini btn-mini-accent text-decoration-none justify-content-center w-100 py-2">
+                                                    <i class="bi bi-star-fill"></i> Calificar mi estadía
+                                                </a>
+                                            @elseif($encC)
+                                                <div class="sub"><i class="bi bi-hourglass-bottom me-1"></i>
+                                                    El plazo para calificar esta estadía venció{{ $encC->vence_at ? ' el ' . $encC->vence_at->format('d/m/Y') : '' }}.</div>
+                                            @elseif($calificableC)
+                                                <div class="mb-2">Califica tu estadía en <b>{{ $inmC }}</b>: son unas pocas preguntas.</div>
+                                                <a href="{{ route('rsv.cliente.encuesta.abrir', $r->id) }}" class="btn-mini btn-mini-accent text-decoration-none justify-content-center w-100 py-2">
+                                                    <i class="bi bi-star-fill"></i> Calificar mi estadía
+                                                </a>
+                                            @else
+                                                <div class="sub"><i class="bi bi-calendar-check me-1"></i>
+                                                    Podrás calificar tu estadía después de la salida{{ $finC ? ' (' . $finC->format('d/m/Y') . ')' : '' }}.
+                                                    También te enviaremos la encuesta por correo.</div>
                                             @endif
                                         </div>
                                     @endif
@@ -1781,6 +1780,28 @@
             .finally(function () { btn.disabled = false; btn.innerHTML = old; });
         });
 
+        // Calificación: estrellas opcionales. Sin estrellas o con menos de 4, el comentario es
+        // obligatorio (mismo criterio que ReviewController@store). Lo usa también pagos/reviews.
+        // Recorre todos los aspectos del formulario (radios «aspectos[Clave]»): el comentario es
+        // obligatorio si no hay ninguna estrella o si alguna es menor a 4.
+        window.apRevEstrellas = function (form) {
+            if (!form) return;
+            var minimo = 0;
+            form.querySelectorAll('.js-rev-asp').forEach(function (fila) {
+                var sel = fila.querySelector('input[type=radio]:checked');
+                var v = sel ? parseInt(sel.value, 10) : 0;
+                if (v && (!minimo || v < minimo)) minimo = v;
+                var q = fila.querySelector('.js-rev-quitar');
+                if (q) q.classList.toggle('d-none', !v);
+            });
+            var c = form.querySelector('[name=comentario]');
+            if (c) {
+                c.required = !minimo || minimo < 4;
+                c.placeholder = !minimo ? 'Cuéntanos tu experiencia (obligatorio si no eliges estrellas)'
+                    : (minimo < 4 ? 'Algún aspecto tiene menos de 4 estrellas: cuéntanos qué pasó (obligatorio)' : 'Comentario (opcional)');
+            }
+        };
+
         // Envío AJAX de Mensajes de Soporte y Calificaciones (Reviews) sin recargar toda la página
         document.addEventListener('submit', function (e) {
             var form = e.target;
@@ -1845,14 +1866,33 @@
                         var cntSpan = document.querySelector('.js-msg-cnt-tab-' + resId);
                         if (cntSpan) cntSpan.textContent = parseInt(cntSpan.textContent || '0', 10) + 1;
                     } else {
-                        // Review guardada: recargar únicamente el fragmento desde ClientePortalController sin recargar la página
-                        if (alertBox) {
-                            alertBox.className = 'ap-ok-box';
-                            alertBox.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Calificación guardada.';
+                        // Calificación guardada: se arma el resumen (estrellas por aspecto + comentario)
+                        // y se oculta el formulario, sin recargar (recargar cerraría el expediente).
+                        var hechas = document.querySelector('.js-rev-hechas-' + resId);
+                        if (hechas) {
+                            var lista = hechas.querySelector('.js-rev-hechas-lista');
+                            lista.innerHTML = '';
+                            form.querySelectorAll('.js-rev-asp').forEach(function (fila) {
+                                var sel = fila.querySelector('input[type=radio]:checked');
+                                var est = sel ? parseInt(sel.value, 10) : 0;
+                                var esGeneral = fila.querySelector('input[name="aspectos[General]"]');
+                                if (!est && !esGeneral) return; // igual que el servidor: sin estrellas no se guarda
+                                var item = document.createElement('div');
+                                item.className = 'd-flex justify-content-between py-1';
+                                item.style.borderBottom = '1px dashed var(--grid)';
+                                item.innerHTML = '<span></span><span style="white-space:nowrap; color:#f59e0b;"></span>';
+                                item.firstChild.textContent = fila.getAttribute('data-nombre');
+                                var stars = item.lastChild;
+                                if (est) { for (var s = 1; s <= 5; s++) stars.insertAdjacentHTML('beforeend', '<i class="bi ' + (s <= est ? 'bi-star-fill' : 'bi-star') + '"></i>'); }
+                                else { stars.innerHTML = '<span class="sub">Sin estrellas</span>'; }
+                                lista.appendChild(item);
+                            });
+                            var com = ((form.querySelector('[name=comentario]') || {}).value || '').trim();
+                            hechas.querySelector('.js-rev-hechas-com').textContent = '"' + (com || 'Sin comentario.') + '"';
+                            hechas.classList.remove('d-none');
                         }
-                        setTimeout(function () {
-                            window.apReloadFragment(resId, 'post-review-#' + cod);
-                        }, 450);
+                        var caja = document.querySelector('.js-rev-caja-' + resId);
+                        if (caja) caja.classList.add('d-none');
                     }
                     return;
                 }
