@@ -757,7 +757,7 @@
                         @php
                             // Responsable del inmueble: recibe las alertas de encuestas (calificación baja / daños)
                             try {
-                                $responsablesRsv ??= \App\Models\User::permission(\App\Services\Rsv\RsvAcceso::PANEL)->orderBy('name')->get(['id', 'name']);
+                                $responsablesRsv ??= \App\Services\Rsv\RsvAcceso::usuariosConPermiso(\App\Services\Rsv\RsvAcceso::PANEL);
                             } catch (\Throwable $e) { $responsablesRsv = collect(); }
                         @endphp
                         <div class="mb-2">
@@ -950,7 +950,7 @@
 
                         @php
                             try {
-                                $responsablesRsv ??= \App\Models\User::permission(\App\Services\Rsv\RsvAcceso::PANEL)->orderBy('name')->get(['id', 'name']);
+                                $responsablesRsv ??= \App\Services\Rsv\RsvAcceso::usuariosConPermiso(\App\Services\Rsv\RsvAcceso::PANEL);
                             } catch (\Throwable $e) { $responsablesRsv = collect(); }
                             $respActual = (int) old('responsable_user_id', $inmueble->responsable_user_id);
                         @endphp

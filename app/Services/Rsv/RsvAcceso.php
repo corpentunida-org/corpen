@@ -3,7 +3,9 @@
 namespace App\Services\Rsv;
 
 use App\Models\Rsv\Reserva;
+use App\Models\User;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Módulo Rsv · permisos y roles (fuente única).
@@ -72,6 +74,43 @@ class RsvAcceso
             }
         }
         return false;
+    }
+
+    /**
+     * Usuarios con el permiso (directo o por rol), ordenados por nombre.
+     * Reemplaza User::permission(): su subconsulta correlacionada recorre la tabla de roles
+     * `actions` (sin índice en user_id) una vez por usuario y tardaba ~1 s por llamada.
+     * $memo: reutiliza el resultado dentro de la misma petición (vistas que lo piden varias veces);
+     * pasar false fuera de peticiones web (colas / comandos de larga duración).
+     */
+    public static function usuariosConPermiso(string $permiso, bool $memo = true): \Illuminate\Support\Collection
+    {
+        static $cache = [];
+        if ($memo && isset($cache[$permiso])) {
+            return $cache[$permiso];
+        }
+        try {
+            $permId = DB::table(config('permission.table_names.permissions', 'permissions'))->where('name', $permiso)->value('id');
+            if (!$permId) {
+                return collect();
+            }
+            $directos = DB::table(config('permission.table_names.model_has_permissions', 'model_has_permissions'))
+                ->where('permission_id', $permId)
+                ->where('model_type', (new User())->getMorphClass())
+                ->pluck('model_id');
+            $roles = DB::table(config('permission.table_names.role_has_permissions', 'role_has_permissions'))
+                ->where('permission_id', $permId)->pluck('role_id');
+            // La relación User::roles() usa la tabla `actions` (user_id, role_id)
+            $porRol = $roles->isEmpty() ? collect() : DB::table('actions')->whereIn('role_id', $roles)->pluck('user_id');
+            $ids = $directos->merge($porRol)->map(fn ($v) => (int) $v)->unique()->values();
+            $usuarios = $ids->isEmpty() ? collect() : User::whereIn('id', $ids)->orderBy('name')->get();
+        } catch (\Throwable $e) {
+            $usuarios = collect(); // tablas/permisos aún no sembrados
+        }
+        if ($memo) {
+            $cache[$permiso] = $usuarios;
+        }
+        return $usuarios;
     }
 
     /** ¿La reserva es del usuario autenticado? */
