@@ -2,6 +2,7 @@
 
 namespace App\Models\Seguros;
 
+use App\Models\Concerns\UrlTemporalS3;
 use App\Models\Maestras\MaeTerceros;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +19,7 @@ use Illuminate\Support\Facades\Storage;
 
 class SegNovedades extends Model
 {
+    use UrlTemporalS3;
     use SoftDeletes;
     use HasFactory;
     /* protected $table = 'Seg_novedadaes';
@@ -42,13 +44,7 @@ class SegNovedades extends Model
     } */
     public function getFile($nameFile)
     {
-        $url = '#';
-        if ($nameFile) {
-            if (Storage::disk('s3')->exists($nameFile)) {
-                $url = Storage::disk('s3')->temporaryUrl($nameFile, now()->addMinutes(5));
-            }
-        }
-        return $url;
+        return $this->urlTemporalS3($nameFile);
     }
     public function tercero()
     {

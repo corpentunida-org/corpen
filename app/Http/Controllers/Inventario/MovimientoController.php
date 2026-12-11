@@ -101,7 +101,7 @@ class MovimientoController extends Controller
 
         // CAMBIO: Ahora cargamos TODOS los activos (no solo los disponibles)
         // para poder hacer devoluciones, mantenimientos o reasignaciones.
-        $activosDisponibles = InvActivo::with(['referencia.marca', 'estado', 'usuarioAsignado'])
+        $activosDisponibles = InvActivo::with(['referencia.marca', 'referencia.bodega', 'estado', 'usuarioAsignado'])
             ->get();
 
         return view('inventario.movimientos.create', compact('usuarios', 'tipos', 'activosDisponibles', 'bodegas'));

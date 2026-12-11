@@ -285,7 +285,7 @@ class EncuestaService
             return collect([$resp]);
         }
         try {
-            return User::permission(RsvAcceso::NOVEDADES_GESTIONAR)->get();
+            return RsvAcceso::usuariosConPermiso(RsvAcceso::NOVEDADES_GESTIONAR, false);
         } catch (\Throwable $e) {
             return collect(); // permiso aún no sembrado
         }

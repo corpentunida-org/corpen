@@ -41,14 +41,11 @@ class ResReservaController extends Controller implements HasMiddleware
             ->get()
             ->map(function ($inmueble) {
                 $inmueble->fotosrel->map(function ($foto) {
-                    // Si S3 no responde (o no está configurado, como en desarrollo) el inmueble se
-                    // muestra sin foto en vez de tumbar toda la página.
-                    try {
-                        if (Storage::disk('s3')->exists($foto->attached)) {
-                            $foto->url = Storage::disk('s3')->temporaryUrl($foto->attached, now()->addMinutes(5));
-                        }
-                    } catch (\Throwable $e) {
-                        \Illuminate\Support\Facades\Log::warning('Reservas: no se pudo obtener la foto ' . $foto->attached . ': ' . $e->getMessage());
+                    // Solo se firma el enlace (sin exists(): una petición a S3 por foto hacía lenta la
+                    // página). Si no se puede firmar, el inmueble se muestra sin foto.
+                    $url = $foto->urlTemporalS3($foto->attached);
+                    if ($url !== '#') {
+                        $foto->url = $url;
                     }
                     return $foto;
                 });
@@ -235,7 +232,7 @@ class ResReservaController extends Controller implements HasMiddleware
         $inmueblesPermitidos = auth()->user()->permissions->pluck('name')->filter(fn($permiso) => str_starts_with($permiso, 'reservas.inmuebles.'))->map(fn($permiso) => (int) str_replace('reservas.inmuebles.', '', $permiso))->values()->all();
         $reservas = Res_reserva::select('id', 'res_inmueble_id', 'res_status_id', 'user_id', 'nid', 'celular', 'celular_respaldo', 'fecha_inicio', 'fecha_fin')
             ->whereIn('res_status_id', [1, 2, 5])
-            ->with(['tercero', 'user'])
+            ->with(['tercero', 'user', 'res_inmueble:id,name', 'res_status:id,name'])
             ->when(empty($inmueblesPermitidos), fn($q) => $q->whereRaw('1 = 0'), fn($q) => $q->whereIn('res_inmueble_id', $inmueblesPermitidos))
             ->orderByRaw(
                 "CASE
@@ -316,7 +313,7 @@ class ResReservaController extends Controller implements HasMiddleware
     public function indexHistorico()
     {
         $historicosres = Res_reserva::select('id', 'res_inmueble_id', 'res_status_id', 'user_id', 'nid', 'fecha_inicio', 'fecha_fin', 'celular', 'celular_respaldo')
-            ->with(['res_inmueble:id,name', 'user:id,name'])
+            ->with(['res_inmueble:id,name', 'user:id,name', 'res_status:id,name', 'tercero:cod_ter,nom_ter'])
             ->orderby('fecha_solicitud', 'desc')
             ->get();
         return view('reserva.funcionario.historico', compact('historicosres'));

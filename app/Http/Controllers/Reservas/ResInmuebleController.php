@@ -29,8 +29,10 @@ class ResInmuebleController extends Controller
             ->get()
             ->map(function ($inmueble) {
                 $inmueble->fotosrel->map(function ($foto) {
-                    if (Storage::disk('s3')->exists($foto->attached)) {
-                        $foto->url = Storage::disk('s3')->temporaryUrl($foto->attached, now()->addMinutes(5));
+                    // Solo se firma el enlace (sin exists(): una petición a S3 por foto hacía lenta la página)
+                    $url = $foto->urlTemporalS3($foto->attached);
+                    if ($url !== '#') {
+                        $foto->url = $url;
                     }
                     return $foto;
                 });

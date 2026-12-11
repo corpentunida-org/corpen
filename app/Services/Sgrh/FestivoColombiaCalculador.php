@@ -15,12 +15,20 @@ use Illuminate\Support\Collection;
  */
 class FestivoColombiaCalculador
 {
+    /** Festivos ya calculados por año en esta instancia (evita repetir la consulta en bucles). */
+    private array $porAnio = [];
+
     /**
      * Fechas festivas de Colombia para un año dado, ya con los ajustes de RRHH aplicados.
      *
      * @return Collection<int, Carbon>
      */
     public function festivosDelAnio(int $anio): Collection
+    {
+        return $this->porAnio[$anio] ??= $this->calcularFestivosDelAnio($anio);
+    }
+
+    private function calcularFestivosDelAnio(int $anio): Collection
     {
         $calculados = $this->calcularAutomaticos($anio);
 

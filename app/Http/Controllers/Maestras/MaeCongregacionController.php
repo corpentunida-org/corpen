@@ -74,10 +74,9 @@ class MaeCongregacionController extends Controller
     {
         $claselist = MaeClaseCongregacion::all();
         $distritos = MaeDistritos::all();
-        $terceros = MaeTerceros::all();
         $municipios = MaeMunicipios::all();
 
-        return view('maestras.congregaciones.create', compact('claselist', 'distritos', 'terceros', 'municipios'));
+        return view('maestras.congregaciones.create', compact('claselist', 'distritos', 'municipios'));
     }
 
     /**
@@ -126,10 +125,9 @@ class MaeCongregacionController extends Controller
     {
         $clases = MaeClaseCongregacion::all();
         $distritos = MaeDistritos::all();
-        $pastores = MaeTerceros::all();
         $municipios = MaeMunicipios::all();
 
-        return view('maestras.congregaciones.edit', compact('congregacion', 'clases', 'distritos', 'pastores', 'municipios'));
+        return view('maestras.congregaciones.edit', compact('congregacion', 'clases', 'distritos', 'municipios'));
     }
 
     /**

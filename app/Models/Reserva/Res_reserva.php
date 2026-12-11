@@ -2,6 +2,7 @@
 
 namespace App\Models\Reserva;
 
+use App\Models\Concerns\UrlTemporalS3;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,6 +15,7 @@ use App\Models\Reserva\Res_reserva_evidencia;
 
 class Res_reserva extends Model
 {
+    use UrlTemporalS3;
     use HasFactory;
     use SoftDeletes;
 
@@ -60,13 +62,7 @@ class Res_reserva extends Model
 
     public function getFile($nameFile)
     {
-        $url = '#';
-        if ($nameFile) {
-            if (Storage::disk('s3')->exists($nameFile)) {
-                $url = Storage::disk('s3')->temporaryUrl($nameFile, now()->addMinutes(5));
-            }
-        }
-        return $url;
+        return $this->urlTemporalS3($nameFile);
     }
 
     public function user()

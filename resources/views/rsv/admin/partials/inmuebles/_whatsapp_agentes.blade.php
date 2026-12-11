@@ -9,7 +9,7 @@
     $waAgentes = array_values((array) ($waAgentes ?? []));
     // Quienes pueden atender: usuarios con permiso de responder soportes RSV (memo por petición)
     try {
-        $waUsuariosRsv ??= \App\Models\User::permission(\App\Services\Rsv\RsvAcceso::SOPORTES_RESPONDER)->orderBy('name')->get(['id', 'name']);
+        $waUsuariosRsv ??= \App\Services\Rsv\RsvAcceso::usuariosConPermiso(\App\Services\Rsv\RsvAcceso::SOPORTES_RESPONDER);
     } catch (\Throwable $e) { $waUsuariosRsv = collect(); }
     $waStIn = 'font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px; padding: 4px 8px;';
 @endphp

@@ -2,6 +2,7 @@
 
 namespace App\Models\Interacciones;
 
+use App\Models\Concerns\UrlTemporalS3;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,6 +11,7 @@ use App\Models\User;
 
 class IntMessage extends Model
 {
+    use UrlTemporalS3;
     protected $table = 'int_messages';
 
     protected $fillable = [
@@ -21,15 +23,7 @@ class IntMessage extends Model
     ];
     public function getFile ($nameFile)
     {
-        $url = '#';
-        if($nameFile) {
-            if (Storage::disk('s3')->exists($nameFile)) {
-                $url = Storage::disk('s3')->temporaryUrl(
-                    $nameFile, now()->addMinutes(5)
-                );
-            }
-        }
-        return $url;
+        return $this->urlTemporalS3($nameFile);
     }
     public function conversation(): BelongsTo
     {

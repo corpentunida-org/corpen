@@ -71,11 +71,18 @@ class ActivoController extends Controller
         $statsCategorias = [];
         $coloresCat = ['#059669', '#2563eb', '#d97706', '#dc2626', '#8b5cf6'];
         
+        // Conteos por subgrupo y por bodega en una consulta cada uno (antes una por subgrupo/bodega)
+        $conteoPor = fn (string $col) => InvActivo::query()
+            ->join('inv_referencias', 'inv_referencias.id', '=', 'inv_activos.invReferencias_id')
+            ->groupBy("inv_referencias.$col")
+            ->selectRaw("inv_referencias.$col AS k, COUNT(*) AS n")
+            ->pluck('n', 'k');
+        $porSubgrupo = $conteoPor('id_InvSubGrupos');
+        $porBodega   = $conteoPor('id_InvBodegas');
+
         foreach ($subgrupos as $index => $subgrupo) {
-            // Contamos los activos que pertenezcan a esta categoría a través de la referencia
-            $count = InvActivo::whereHas('referencia', function($q) use ($subgrupo) {
-                $q->where('id_InvSubGrupos', $subgrupo->id);
-            })->count();
+            // Activos que pertenecen a esta categoría a través de la referencia
+            $count = (int) ($porSubgrupo[$subgrupo->id] ?? 0);
 
             if ($count > 0) {
                 $statsCategorias[] = [
@@ -90,9 +97,7 @@ class ActivoController extends Controller
         // 3. Estadísticas de Bodegas (vía Referencia)
         $statsBodegas = [];
         foreach ($bodegas as $bodega) {
-            $count = InvActivo::whereHas('referencia', function($q) use ($bodega) {
-                $q->where('id_InvBodegas', $bodega->id); // Usamos la FK correcta según tu modelo
-            })->count();
+            $count = (int) ($porBodega[$bodega->id] ?? 0);
 
             if ($count > 0) {
                 $statsBodegas[] = [

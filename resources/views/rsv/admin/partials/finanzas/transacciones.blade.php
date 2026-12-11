@@ -533,9 +533,6 @@
                 <h6 class="fw-bold mb-0" style="font-size: 10.5px; color: #334155;">
                     <i class="bi bi-receipt-cutoff text-success me-1"></i> Transacciones Financieras
                 </h6>
-                <span class="badge rounded-pill" style="font-size: 6.5px; background: rgba(2,6,23,.94); color: #38bdf8; border: 1px solid #1e293b; font-family: ui-monospace, monospace;">
-                    TRX-v3.4-DBG
-                </span>
                 @if(!$trxGlobal)
                     <span class="count-badge" title="Filtro activo: transacciones de un solo inmueble">
                         <i class="bi bi-building text-success"></i>
@@ -583,14 +580,15 @@
         <!-- HEADER FILA 2: CHIPS DE ESTADO + RESUMEN FINANCIERO DE PÁGINA + BUSCADOR EN VIVO -->
         <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom flex-wrap" style="gap: 8px; border-color: var(--grid) !important;">
             <div class="trx-chip-bar">
+                <span style="font-size: 8px; color: var(--ink-3, #64748b); font-weight: 600;" title="Los chips filtran y cuentan solo las transacciones de la lista de abajo; los totales generales están en las tarjetas">En la lista:</span>
                 <button type="button" class="trx-filter-chip active" data-grp="">
                     Todos <span class="trx-chip-cnt">{{ $trxGruposCnt['all'] }}</span>
                 </button>
                 <button type="button" class="trx-filter-chip" data-grp="aprobado">
-                    <span class="st-dot" style="background:#15803d;"></span>Aprobados (${{ number_format($trxSumAprob, 0) }}) <span class="trx-chip-cnt">{{ $trxGruposCnt['aprobado'] }}</span>
+                    <span class="st-dot" style="background:#15803d;"></span>Aprobados <span class="trx-chip-cnt">{{ $trxGruposCnt['aprobado'] }}</span>
                 </button>
                 <button type="button" class="trx-filter-chip" data-grp="pendiente">
-                    <span class="st-dot" style="background:#b45309;"></span>Pendientes (${{ number_format($trxSumPend, 0) }}) <span class="trx-chip-cnt">{{ $trxGruposCnt['pendiente'] }}</span>
+                    <span class="st-dot" style="background:#b45309;"></span>Pendientes <span class="trx-chip-cnt">{{ $trxGruposCnt['pendiente'] }}</span>
                 </button>
                 <button type="button" class="trx-filter-chip" data-grp="anulado">
                     <span class="st-dot" style="background:#b91c1c;"></span>Rechazados / anulados <span class="trx-chip-cnt">{{ $trxGruposCnt['anulado'] }}</span>

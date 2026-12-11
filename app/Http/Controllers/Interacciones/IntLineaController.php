@@ -26,6 +26,37 @@ class IntLineaController extends Controller
         return Interaction::whereJsonContains('id_linea_de_obligacion', (string) $id)->count();
     }
 
+    /**
+     * Uso de varias líneas en UNA sola pasada por interactions (antes una pasada completa con
+     * JSON_CONTAINS por cada línea de la página: ~15 recorridos de la tabla por carga).
+     *
+     * @param  int[]  $ids
+     * @return array<int,int>  id => usos
+     */
+    private function contarUsos(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if (!$ids) {
+            return [];
+        }
+        $cols = [];
+        $bind = [];
+        foreach ($ids as $i => $id) {
+            $cols[] = "COALESCE(SUM(JSON_CONTAINS(id_linea_de_obligacion, ?)), 0) AS c{$i}";
+            $bind[] = json_encode((string) $id);
+        }
+        $fila = Interaction::query()
+            ->whereNotNull('id_linea_de_obligacion')
+            ->selectRaw(implode(', ', $cols), $bind)
+            ->toBase()
+            ->first();
+        $res = [];
+        foreach ($ids as $i => $id) {
+            $res[$id] = (int) ($fila->{"c{$i}"} ?? 0);
+        }
+        return $res;
+    }
+
     public function index(Request $request)
     {
         $puedeElegirArea = $this->puedeElegirArea();
@@ -43,8 +74,9 @@ class IntLineaController extends Controller
             ->paginate(15)
             ->withQueryString();
 
-        $lineas->getCollection()->transform(function ($linea) {
-            $linea->interactions_count = $this->contarUso($linea->id);
+        $usos = $this->contarUsos($lineas->getCollection()->pluck('id')->all());
+        $lineas->getCollection()->transform(function ($linea) use ($usos) {
+            $linea->interactions_count = $usos[(int) $linea->id] ?? 0;
 
             return $linea;
         });
