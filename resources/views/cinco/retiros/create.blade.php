@@ -47,4 +47,4 @@
                 </form>
             </div>
         </div>
-<x-base-layout>
+</x-base-layout>
