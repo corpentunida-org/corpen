@@ -78,6 +78,18 @@
             $pgRevErrores[] = $e->getMessage();
         }
 
+        // Por calificar: se califica con la MISMA encuesta del correo. Entran las que tienen la
+        // encuesta abierta o que, sin encuesta aún, ya terminaron en un estado calificable.
+        $porCalificar = collect();
+        try {
+            $encSrvPr = app(\App\Services\Rsv\EncuestaService::class);
+            $porCalificar = $elegibles->loadMissing('encuesta')
+                ->filter(fn ($r) => $r->encuesta ? $r->encuesta->estaAbierta() : $encSrvPr->esCalificable($r))
+                ->values();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('cli.pagos.reviews porCalificar: ' . $e->getMessage());
+        }
+
         // 2. Tipos de Receptor para el formulario de calificación
         $tiposReceptorList = collect();
         $tipoReceptorDefaultId = 1;
@@ -297,9 +309,9 @@
 
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <input type="text" id="prSearchInput" class="pr-input-ctrl" placeholder="Buscar reseña o #cód…">
-                @if($rutaStoreReview && $elegibles->isNotEmpty())
+                @if($porCalificar->isNotEmpty())
                     <button type="button" class="pr-btn-accent" id="prBtnToggleForm">
-                        <i class="bi bi-plus-circle"></i> Calificar estadía ({{ $elegibles->count() }})
+                        <i class="bi bi-plus-circle"></i> Calificar estadía ({{ $porCalificar->count() }})
                     </button>
                 @endif
             </div>
@@ -307,95 +319,32 @@
 
         <div id="prMainAlert" class="d-none"></div>
 
-        {{-- PANEL DESPLEGABLE PARA REGISTRAR NUEVA CALIFICACIÓN SIN RECARGAR PÁGINA --}}
-        @if($rutaStoreReview && $elegibles->isNotEmpty())
+        {{-- POR CALIFICAR: cada estadía abre la MISMA encuesta del correo (preguntas de Encuestas → Preguntas) --}}
+        @if($porCalificar->isNotEmpty())
             <div id="prNewReviewBox" class="p-3 mb-3 rounded-3 border {{ $misReviews->isEmpty() ? '' : 'd-none' }}"
                  style="background:var(--head); border-color:var(--accent-bd) !important;">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <span class="val" style="color:var(--accent);">
-                        <i class="bi bi-award me-1"></i> Evaluar Estadía ({{ $elegibles->count() }} disponible(s) por calificar)
+                        <i class="bi bi-award me-1"></i> Estadías por calificar ({{ $porCalificar->count() }})
                     </span>
                     <button type="button" class="btn-close" style="font-size:8px;" id="prBtnCloseForm"></button>
                 </div>
-
-                <form id="cliRevForm" action="{{ $rutaStoreReview }}" method="POST">
-                    @csrf
-                    <input type="hidden" name="_ajax" value="1">
-                    <input type="hidden" name="id_user" value="{{ $uid }}">
-                    <input type="hidden" name="id_user_autor" value="{{ $uid }}">
-                    <input type="hidden" name="user_id" value="{{ $uid }}">
-
-                    <div class="row g-2 align-items-end">
-                        <div class="col-12 col-md-4">
-                            <label class="lbl d-block mb-1">Reserva a Evaluar *</label>
-                            <select name="id_rsv_reservas" id="prSelectReserva" class="form-select form-select-sm" style="font-size:9px;" required
-                                    onchange="var f=this.form; f.querySelector('[name=id_rsv_reserva]').value=this.value; f.querySelector('[name=reserva_id]').value=this.value;
-                                              var op=this.options[this.selectedIndex], rec=op.getAttribute('data-receptor'), nom=f.querySelector('[data-receptor-nombre]');
-                                              if (rec) { f.querySelector('[name=id_rsv_tipo_receptor]').value=rec; f.querySelector('[name=id_rsv_tipos_receptor]').value=rec; }
-                                              if (nom) { nom.value = op.getAttribute('data-inmueble') || 'Inmueble de la reserva'; }">
-                                @foreach($elegibles as $rEl)
-                                    @php
-                                        $elFi = $rEl->fecha_inicio ? \Carbon\Carbon::parse($rEl->fecha_inicio)->format('d/m/y') : '—';
-                                        $elSt = optional($rEl->status)->name ?? 'Registrada';
-                                    @endphp
-                                    <option value="{{ $rEl->id }}" data-cod="{{ $rEl->codigo_reserva }}" data-receptor="{{ $receptorPorReserva($rEl) }}" data-inmueble="{{ optional($rEl->inmueble)->name ?? 'Inmueble' }}">
-                                        #{{ $rEl->codigo_reserva }} · {{ optional($rEl->inmueble)->name ?? 'Inmueble' }} ({{ $elFi }}) [{{ $elSt }}]
-                                    </option>
-                                @endforeach
-                            </select>
-                            <input type="hidden" name="id_rsv_reserva" value="{{ optional($elegibles->first())->id }}">
-                            <input type="hidden" name="reserva_id" value="{{ optional($elegibles->first())->id }}">
+                @foreach($porCalificar as $rEl)
+                    @php
+                        $elFi = $rEl->fecha_inicio ? \Carbon\Carbon::parse($rEl->fecha_inicio)->format('d/m/Y') : '—';
+                        $elFf = $rEl->fecha_fin ? \Carbon\Carbon::parse($rEl->fecha_fin)->format('d/m/Y') : '—';
+                    @endphp
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 py-2" style="border-bottom:1px dashed var(--grid); font-size:10px;">
+                        <div>
+                            <b>{{ optional($rEl->inmueble)->name ?? 'Inmueble' }}</b> · #{{ $rEl->codigo_reserva }}
+                            <div class="sub">{{ $elFi }} al {{ $elFf }}@if($rEl->encuesta) · responde hasta el {{ $rEl->encuesta->vence_at->format('d/m/Y') }}@endif</div>
                         </div>
-
-                        <div class="col-6 col-md-3">
-                            <label class="lbl d-block mb-1">Receptor</label>
-                            {{-- Solo el inmueble de la reserva elegida; el tipo de receptor va oculto. --}}
-                            @php
-                                $primElegible = $elegibles->first();
-                                $recDefPr = $primElegible ? $receptorPorReserva($primElegible) : $tipoReceptorDefaultId;
-                            @endphp
-                            <input type="hidden" name="id_rsv_tipo_receptor" value="{{ $recDefPr }}">
-                            <input type="hidden" name="id_rsv_tipos_receptor" value="{{ $recDefPr }}">
-                            <input type="text" class="form-control form-control-sm" style="font-size:9px;" data-receptor-nombre
-                                   value="{{ optional(optional($primElegible)->inmueble)->name ?? 'Inmueble de la reserva' }}" disabled>
-                        </div>
-
-                        {{-- Todos los aspectos en un solo envío; estrellas opcionales por aspecto (sin estrellas no
-                             cuenta en promedios). Comentario obligatorio si no hay estrellas o alguna es menor a 4. --}}
-                        <div class="col-12 mt-2">
-                            <label class="lbl d-block mb-1">Califica cada aspecto (opcional)</label>
-                            @foreach(\App\Models\Rsv\Review::ASPECTOS as $aspK => $aspTxt)
-                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 py-1 js-rev-asp" data-nombre="{{ $aspTxt }}"
-                                     style="border-bottom:1px dashed var(--grid); font-size:10px; max-width:420px;">
-                                    <span>{{ $aspTxt }}</span>
-                                    <span class="d-flex align-items-center gap-2">
-                                        <a href="#" class="js-rev-quitar d-none" style="font-size:8.5px;"
-                                           onclick="event.preventDefault(); this.closest('.js-rev-asp').querySelectorAll('input').forEach(function (i) { i.checked = false; }); window.apRevEstrellas(this.closest('form'));">Quitar</a>
-                                        <span class="pr-star-group">
-                                            @for($s = 5; $s >= 1; $s--)
-                                                <input type="radio" id="prStar_{{ $aspK }}_{{ $s }}" name="aspectos[{{ $aspK }}]" value="{{ $s }}"
-                                                       onchange="window.apRevEstrellas(this.form)">
-                                                <label for="prStar_{{ $aspK }}_{{ $s }}" title="{{ $s }} estrellas"><i class="bi bi-star-fill"></i></label>
-                                            @endfor
-                                        </span>
-                                    </span>
-                                </div>
-                            @endforeach
-                        </div>
-
-                        <div class="col-12 col-md-9 mt-2">
-                            <label class="lbl d-block mb-1">Comentario de tu experiencia</label>
-                            <input type="text" name="comentario" class="form-control form-control-sm" style="font-size:9px;"
-                                   placeholder="Cuéntanos tu experiencia (obligatorio si no eliges estrellas)" required maxlength="600">
-                        </div>
-
-                        <div class="col-12 col-md-3 mt-2">
-                            <button type="submit" class="pr-btn-accent w-100 justify-content-center" id="prBtnSubmitRev" style="height:29px;">
-                                <i class="bi bi-check2-circle"></i> Publicar Reseña
-                            </button>
-                        </div>
+                        <a href="{{ route('rsv.cliente.encuesta.abrir', $rEl->id) }}" class="pr-btn-accent text-decoration-none">
+                            <i class="bi bi-star-fill"></i> Calificar mi estadía
+                        </a>
                     </div>
-                </form>
+                @endforeach
+                <div class="sub mt-2">Las calificaciones que respondas quedan en la pestaña <b>Reseñas</b>.</div>
             </div>
         @endif
 

@@ -356,11 +356,12 @@
     // puede reabrir cambiando el estado.
     $reservaCerrada = $curKey !== false && $esTerminal($steps[$curKey]->name);
     $txtCerrada = $reservaCerrada ? 'Reserva ' . mb_strtolower($steps[$curKey]->name) . ': solo lectura. Para modificarla, primero cambia su estado.' : '';
-    // Cancelada: el estado ya no se cambia; solo un administrador (rsv.config.gestionar) puede reabrirla
-    $reservaCancelada = $curKey !== false && str_contains(mb_strtolower($steps[$curKey]->name), 'cancel');
+    // Cancelada / Incumplida / Rechazada / Anulada: el estado ya no se cambia; solo un
+    // administrador (rsv.config.gestionar) puede reabrirla (mismo criterio en ReservaController@cambiarEstado)
+    $reservaCancelada = $reservaCerrada;
     $puedeReabrirCancelada = \App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::CONFIG);
     if ($reservaCancelada) {
-        $txtCerrada = 'Reserva cancelada: no se puede modificar ni cambiar de estado.'
+        $txtCerrada = 'Reserva ' . mb_strtolower($steps[$curKey]->name) . ': no se puede modificar ni cambiar de estado.'
             . ($puedeReabrirCancelada ? ' Como administrador puedes reabrirla.' : ' Si es necesario, comunícate con un administrador del módulo de reservas.');
     }
     $siguiente = null;

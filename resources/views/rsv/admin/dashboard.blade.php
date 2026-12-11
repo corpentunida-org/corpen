@@ -245,7 +245,7 @@
                         <li class="nav-item" role="presentation">
                             <button class="nav-link" data-bs-toggle="tab" data-bs-target="#global-finanzas" type="button" role="tab">
                                 <i class="bi bi-wallet2 me-1"></i> Verificación de Pago
-                                <span class="badge bg-light text-secondary border ms-1 kpi-money">{{ $fmtMoney($tabFinanzas ?? 0) }}</span>
+                                <span class="badge bg-light text-secondary border ms-1 kpi-money" title="Total recaudado: suma de los pagos aprobados">{{ $fmtMoney($tabFinanzas ?? 0) }}</span>
                             </button>
                         </li>
                         <li class="nav-item" role="presentation">

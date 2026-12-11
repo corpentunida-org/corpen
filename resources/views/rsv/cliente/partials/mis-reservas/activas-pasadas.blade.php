@@ -1155,63 +1155,40 @@
                                         <div class="sub mt-2 js-rev-hechas-com">"{{ $revComentario ?: 'Sin comentario.' }}"</div>
                                     </div>
 
+                                    {{-- Calificar = la MISMA encuesta del correo (preguntas de Encuestas → Preguntas).
+                                         Las calificaciones viejas de esta pestaña (rsv_reviews) se siguen mostrando arriba. --}}
                                     @if($misReviews->isEmpty() && $puedeCalificar)
-                                        <div class="p-3 bg-white border rounded-3 js-rev-caja-{{ $r->id }}" style="border-color:var(--grid) !important;">
-                                            <div id="apRevAlert_{{ $r->id }}" class="d-none"></div>
-
-                                            @if($rutaStoreReview)
-                                                <form action="{{ $rutaStoreReview }}" method="POST"
-                                                      class="js-ap-ajax-form"
-                                                      data-tipo="review"
-                                                      data-reserva-id="{{ $r->id }}"
-                                                      data-reserva="{{ $r->codigo_reserva }}">
-                                                    @csrf
-                                                    <input type="hidden" name="_ajax" value="1">
-                                                    <input type="hidden" name="id_rsv_reservas" value="{{ $r->id }}">
-                                                    <input type="hidden" name="id_rsv_reserva" value="{{ $r->id }}">
-                                                    <input type="hidden" name="reserva_id" value="{{ $r->id }}">
-                                                    <input type="hidden" name="id_user" value="{{ $uid }}">
-                                                    <input type="hidden" name="id_user_autor" value="{{ $uid }}">
-                                                    <input type="hidden" name="user_id" value="{{ $uid }}">
-
-                                                    {{-- El receptor es el inmueble de ESTA reserva: no se elige. Se guarda el tipo de
-                                                         receptor que corresponde a ese inmueble (su administrador en rsv_tipo_receptor). --}}
-                                                    @php $recDefR = $receptorPorReserva($r); @endphp
-                                                    <input type="hidden" name="id_rsv_tipo_receptor" value="{{ $recDefR }}">
-                                                    <input type="hidden" name="id_rsv_tipos_receptor" value="{{ $recDefR }}">
-                                                    <div class="mb-2" style="font-size:12px;">
-                                                        <span class="lbl">Califica tu estadía en</span> <b>{{ optional($r->inmueble)->name ?? 'el inmueble' }}</b>
-                                                    </div>
-
-                                                    {{-- Todos los aspectos en un solo envío. Estrellas opcionales por aspecto (sin estrellas no
-                                                         cuenta en promedios). Comentario obligatorio si no hay estrellas o alguna es menor a 4
-                                                         (también lo valida el servidor). --}}
-                                                    @foreach(\App\Models\Rsv\Review::ASPECTOS as $aspK => $aspTxt)
-                                                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 py-1 js-rev-asp" data-nombre="{{ $aspTxt }}"
-                                                             style="border-bottom:1px dashed var(--grid); font-size:12px;">
-                                                            <span>{{ $aspTxt }}</span>
-                                                            <span class="d-flex align-items-center gap-2">
-                                                                <a href="#" class="js-rev-quitar d-none" style="font-size:10px;"
-                                                                   onclick="event.preventDefault(); this.closest('.js-rev-asp').querySelectorAll('input').forEach(function (i) { i.checked = false; }); window.apRevEstrellas(this.closest('form'));">Quitar</a>
-                                                                <span class="ap-star-group">
-                                                                    @for($s = 5; $s >= 1; $s--)
-                                                                        <input type="radio" id="star_{{ $r->id }}_{{ $aspK }}_{{ $s }}" name="aspectos[{{ $aspK }}]" value="{{ $s }}"
-                                                                               onchange="window.apRevEstrellas(this.form)">
-                                                                        <label for="star_{{ $r->id }}_{{ $aspK }}_{{ $s }}" style="font-size:17px;"><i class="bi bi-star-fill"></i></label>
-                                                                    @endfor
-                                                                </span>
-                                                            </span>
-                                                        </div>
-                                                    @endforeach
-
-                                                    <div class="my-2">
-                                                        <textarea name="comentario" rows="3" class="form-control form-control-sm" style="font-size:11.5px;" placeholder="Cuéntanos tu experiencia (obligatorio si no eliges estrellas)" required></textarea>
-                                                    </div>
-
-                                                    <button type="submit" class="btn-mini btn-mini-accent w-100 justify-content-center py-2">
-                                                        Guardar Calificación
-                                                    </button>
-                                                </form>
+                                        @php
+                                            $encC = $r->encuesta;
+                                            $finC = $r->fecha_fin ? \Carbon\Carbon::parse($r->fecha_fin) : null;
+                                            $calificableC = $encC ? false : app(\App\Services\Rsv\EncuestaService::class)->esCalificable($r);
+                                            $inmC = optional($r->inmueble)->name ?? 'el inmueble';
+                                        @endphp
+                                        <div class="p-3 bg-white border rounded-3 text-center" style="border-color:var(--grid) !important; font-size:12px;">
+                                            @if($encC && $encC->estado === \App\Models\Rsv\Encuesta::RESPONDIDA)
+                                                <div class="mb-2"><i class="bi bi-check-circle-fill text-success me-1"></i>
+                                                    <b>¡Gracias! Ya calificaste tu estadía</b>{{ $encC->respondida_at ? ' el ' . $encC->respondida_at->format('d/m/Y') : '' }}.</div>
+                                                <a href="{{ route('rsv.cliente.encuesta.mostrar', $encC) }}" class="btn-mini text-decoration-none">
+                                                    <i class="bi bi-eye"></i> Ver mi calificación
+                                                </a>
+                                            @elseif($encC && $encC->estaAbierta())
+                                                <div class="mb-2">Califica tu estadía en <b>{{ $inmC }}</b>.
+                                                    <div class="sub">Tienes hasta el <b>{{ $encC->vence_at->format('d/m/Y') }}</b>.</div></div>
+                                                <a href="{{ route('rsv.cliente.encuesta.mostrar', $encC) }}" class="btn-mini btn-mini-accent text-decoration-none justify-content-center w-100 py-2">
+                                                    <i class="bi bi-star-fill"></i> Calificar mi estadía
+                                                </a>
+                                            @elseif($encC)
+                                                <div class="sub"><i class="bi bi-hourglass-bottom me-1"></i>
+                                                    El plazo para calificar esta estadía venció{{ $encC->vence_at ? ' el ' . $encC->vence_at->format('d/m/Y') : '' }}.</div>
+                                            @elseif($calificableC)
+                                                <div class="mb-2">Califica tu estadía en <b>{{ $inmC }}</b>: son unas pocas preguntas.</div>
+                                                <a href="{{ route('rsv.cliente.encuesta.abrir', $r->id) }}" class="btn-mini btn-mini-accent text-decoration-none justify-content-center w-100 py-2">
+                                                    <i class="bi bi-star-fill"></i> Calificar mi estadía
+                                                </a>
+                                            @else
+                                                <div class="sub"><i class="bi bi-calendar-check me-1"></i>
+                                                    Podrás calificar tu estadía después de la salida{{ $finC ? ' (' . $finC->format('d/m/Y') . ')' : '' }}.
+                                                    También te enviaremos la encuesta por correo.</div>
                                             @endif
                                         </div>
                                     @endif

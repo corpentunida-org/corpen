@@ -75,6 +75,45 @@ class EncuestaService
         return $encuesta;
     }
 
+    /**
+     * ¿La reserva se puede calificar? Estado elegible (Confirmada / Hospedado / Completada) y la
+     * salida ya pasó. Es la misma regla de la encuesta por correo, sin la ventana de 15 días: desde
+     * Mis Reservas el titular puede calificar una estadía anterior que nunca recibió encuesta.
+     */
+    public function esCalificable(Reserva $reserva): bool
+    {
+        return in_array((int) $reserva->id_rsv_statuses, $this->idsEstadosElegibles(), true)
+            && $reserva->fecha_fin
+            && Carbon::parse($reserva->fecha_fin)->lt(today());
+    }
+
+    /**
+     * Calificar desde el portal (pestaña «Calificar» de Mis Reservas / «Reseñas» de Pagos): abre la
+     * MISMA encuesta del correo. Si aún no existe la crea (sin enviar correo: el asociado ya está en
+     * el portal); queda marcada como enviada para que siga los recordatorios si no la termina.
+     */
+    public function abrirParaReserva(Reserva $reserva): Encuesta
+    {
+        $dias = (int) config('rsv.encuestas.dias_vigencia', 15);
+
+        $encuesta = DB::transaction(fn () => Encuesta::firstOrCreate(
+            ['id_rsv_reservas' => $reserva->id],
+            [
+                'id_user'                  => $reserva->id_user,
+                'id_rsv_catalogo_inmueble' => $reserva->id_rsv_catalogo_inmueble,
+                'version'                  => EncuestaPregunta::versionVigente(),
+                'estado'                   => Encuesta::PENDIENTE,
+                'vence_at'                 => now()->addDays($dias)->endOfDay(),
+            ]
+        ));
+
+        if (!$encuesta->enviada_at) {
+            $encuesta->forceFill(['enviada_at' => now()])->save();
+        }
+
+        return $encuesta;
+    }
+
     /** Encuestas pendientes a las que les toca recordatorio hoy (días desde el envío en config). */
     public function encuestasPorRecordar(?Carbon $ahora = null): Collection
     {

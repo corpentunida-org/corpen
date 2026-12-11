@@ -227,6 +227,8 @@ Route::post('users/{user}/copiar-permisos', [UserController::class, 'copiarPermi
     ->name('admin.users.copiar-permisos')->middleware(['auth', 'candirect:admin.users.index']);
 Route::post('users/{user}/bloquear', [UserController::class, 'bloquear'])
     ->name('admin.users.bloquear')->middleware(['auth', 'candirect:admin.users.index']);
+Route::post('users/{user}/tipo', [UserController::class, 'cambiarTipo'])
+    ->name('admin.users.cambiar-tipo')->middleware(['auth', 'candirect:admin.users.index']);
 Route::post('users/{user}/desbloquear', [UserController::class, 'desbloquear'])
     ->name('admin.users.desbloquear')->middleware(['auth', 'candirect:admin.users.index']);
 Route::post('users/{user}/impersonar', [ImpersonarController::class, 'iniciar'])
@@ -933,6 +935,10 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         // Encuesta de satisfacción: destino del enlace firmado del correo (solo el titular)
         Route::get('cliente-encuesta/{encuesta}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'mostrar'])
             ->name('cliente.encuesta.mostrar');
+        // «Calificar» desde Mis Reservas / Pagos: abre (o crea) la encuesta de esa reserva
+        Route::get('cliente-calificar/{reserva}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'abrir'])
+            ->whereNumber('reserva')
+            ->name('cliente.encuesta.abrir');
         Route::post('cliente-encuesta/{encuesta}', [\App\Http\Controllers\Rsv\EncuestaController::class, 'responder'])
             ->middleware('throttle:10,1')
             ->name('cliente.encuesta.responder');

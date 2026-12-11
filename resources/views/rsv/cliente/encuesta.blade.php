@@ -169,8 +169,12 @@
                         <p class="enc-sec">Cuéntanos más <span class="fw-normal text-muted text-lowercase">(solo lo ve la Asociación)</span></p>
                         @foreach($porGrupo['texto'] as $p)
                             <div class="enc-q">
-                                <label class="enc-lbl" for="txt{{ $p->id }}">{{ $p->texto }} @if(!$p->obligatoria)<span class="fw-normal text-muted">(opcional)</span>@else<span class="text-danger">*</span>@endif</label>
-                                <textarea class="form-control" id="txt{{ $p->id }}" name="r[{{ $p->id }}]" rows="2" maxlength="2000">{{ old('r.' . $p->id) }}</textarea>
+                                <label class="enc-lbl" for="txt{{ $p->id }}">{{ $p->texto }} @if(!$p->obligatoria)<span class="fw-normal text-muted js-opcional">(opcional)</span>@else<span class="text-danger">*</span>@endif</label>
+                                <textarea class="form-control" id="txt{{ $p->id }}" name="r[{{ $p->id }}]" rows="2" maxlength="2000"
+                                          @if($p->aspecto === 'mejora') data-mejora="1" @endif>{{ old('r.' . $p->id) }}</textarea>
+                                @if($p->aspecto === 'mejora')
+                                    <div class="enc-err d-none js-mejora-aviso">Calificaste algún aspecto con menos de 4 estrellas: cuéntanos qué podemos mejorar.</div>
+                                @endif
                                 @error('r.' . $p->id)<div class="enc-err">{{ $message }}</div>@enderror
                             </div>
                         @endforeach
@@ -243,6 +247,24 @@
                 if (fotos) fotos.addEventListener('change', function () {
                     if (fotos.files.length > max) { alert('Puedes adjuntar máximo ' + max + ' fotos.'); fotos.value = ''; }
                 });
+                // Menos de 4 estrellas en algún aspecto → «¿Qué deberíamos mejorar?» obligatoria (igual que el servidor)
+                var idsEstrellas = @json($preguntas->where('tipo', \App\Models\Rsv\EncuestaPregunta::TIPO_ESTRELLAS)->pluck('id')->values());
+                var mejora = document.querySelector('[data-mejora="1"]');
+                var formE = document.getElementById('encForm');
+                function revisarMejora() {
+                    if (!mejora || !formE) return;
+                    var baja = idsEstrellas.some(function (id) {
+                        var sel = formE.querySelector('input[name="r[' + id + ']"]:checked');
+                        return sel && parseInt(sel.value, 10) >= 1 && parseInt(sel.value, 10) < 4;
+                    });
+                    mejora.required = baja;
+                    var aviso = mejora.parentNode.querySelector('.js-mejora-aviso');
+                    if (aviso) aviso.classList.toggle('d-none', !baja || mejora.value.trim() !== '');
+                    var opc = mejora.parentNode.querySelector('.js-opcional');
+                    if (opc) opc.textContent = baja ? '(obligatoria)' : '(opcional)';
+                }
+                if (formE) { formE.addEventListener('change', revisarMejora); formE.addEventListener('input', revisarMejora); revisarMejora(); }
+
                 // Evita doble envío
                 var f = document.getElementById('encForm'), b = document.getElementById('encSubmit');
                 if (f && b) f.addEventListener('submit', function () { b.disabled = true; b.innerHTML = 'Enviando…'; });
