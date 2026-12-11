@@ -122,11 +122,48 @@ class ReviewController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        // Una sola encuesta por reserva: todos los aspectos (Review::ASPECTOS) en «aspectos[Clave]»
+        // con 1-5 estrellas o vacío (sin estrellas no cuenta en promedios ni conteos) y UN comentario.
+        // Compatibilidad: un envío antiguo de un solo aspecto (calificacion/puntuacion + tipo_evaluacion)
+        // se convierte a ese formato.
+        if (!$request->has('aspectos')) {
+            $una = $request->input('calificacion', $request->input('puntuacion'));
+            $request->merge(['aspectos' => [($request->input('tipo_evaluacion') ?: 'General') => $una]]);
+        }
+        // Claves sin distinguir mayúsculas («general» → «General»)
+        $normal = [];
+        foreach ((array) $request->input('aspectos', []) as $k => $v) {
+            $clave = collect(array_keys(Review::ASPECTOS))->first(fn ($a) => strcasecmp($a, (string) $k) === 0) ?? $k;
+            $normal[$clave] = $v;
+        }
+        $request->merge(['aspectos' => $normal]);
+        $aspectosIn = array_filter((array) $request->input('aspectos', []), fn ($v) => $v !== null && $v !== '');
+        $estrellas  = array_map('intval', $aspectosIn);
+        $minimo     = $estrellas ? min($estrellas) : null;
+
         $validatedData = $request->validate([
             'id_rsv_reservas' => 'required|exists:rsv_reservas,id',
             'id_user'         => 'required|integer',
-            'calificacion'    => 'required|integer|min:1|max:5',
-            'comentario'      => 'nullable|string',
+            'aspectos'        => ['array', function ($attr, $valor, $fail) {
+                $desconocidos = array_diff(array_keys((array) $valor), array_keys(Review::ASPECTOS));
+                if ($desconocidos) {
+                    $fail('Aspecto no válido: ' . implode(', ', $desconocidos) . '.');
+                }
+            }],
+            'aspectos.*'      => 'nullable|integer|min:1|max:5',
+            // Comentario obligatorio si no hay ninguna estrella o si algún aspecto tiene menos de 4.
+            'comentario'      => [
+                \Illuminate\Validation\Rule::requiredIf($minimo === null || $minimo < 4),
+                'nullable', 'string', 'max:2000',
+            ],
+            'id_rsv_tipo_receptor' => 'nullable|integer|exists:rsv_tipo_receptor,id',
+        ], [
+            'comentario.required' => $minimo === null
+                ? 'Escribe un comentario o califica con estrellas.'
+                : 'Algún aspecto tiene menos de 4 estrellas: cuéntanos qué pasó en el comentario.',
+        ], [
+            'aspectos.*' => 'estrellas',
+            'comentario' => 'comentario',
         ]);
 
         // Solo el titular califica su reserva, y el autor es siempre el usuario autenticado
@@ -135,11 +172,29 @@ class ReviewController extends Controller
         }
         $validatedData['id_user'] = \Illuminate\Support\Facades\Auth::id();
 
+        // Las reservas canceladas, anuladas o rechazadas no se califican
+        $estadoRes = mb_strtolower((string) optional(optional(\App\Models\Rsv\Reserva::with('status')
+            ->find($validatedData['id_rsv_reservas']))->status)->name);
+        if (str_contains($estadoRes, 'cancela') || str_contains($estadoRes, 'anula') || str_contains($estadoRes, 'rechaz')) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'id_rsv_reservas' => 'Las reservas canceladas no se pueden calificar.',
+            ]);
+        }
+
+        // Una sola calificación por reserva
+        $yaCalificada = Review::where('id_rsv_reservas', $validatedData['id_rsv_reservas'])
+            ->where('id_user_autor', $validatedData['id_user'])->exists();
+        if ($yaCalificada) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'id_rsv_reservas' => 'Ya calificaste esta reserva.',
+            ]);
+        }
+
         DB::beginTransaction();
 
         try {
-            // ── Resolver el tipo de receptor (obligatorio en la tabla) ──
-            $idTipoReceptor = $this->resolverTipoReceptorCliente();
+            // ── Tipo de receptor (obligatorio en la tabla): el elegido, o el automático ──
+            $idTipoReceptor = $validatedData['id_rsv_tipo_receptor'] ?? $this->resolverTipoReceptorCliente();
 
             if (!$idTipoReceptor) {
                 DB::rollBack();
@@ -149,22 +204,30 @@ class ReviewController extends Controller
                 ], 422);
             }
 
-            // Mapeamos a los nombres de columna correctos del Modelo
-            $review = Review::create([
-                'id_rsv_reservas'      => $validatedData['id_rsv_reservas'],
-                'id_user_autor'        => $validatedData['id_user'],
-                'id_rsv_tipo_receptor' => $idTipoReceptor,   // ← FIX 1364
-                'puntuacion'           => $validatedData['calificacion'],
-                'comentario'           => $validatedData['comentario'] ?? null,
-                'tipo_evaluacion'      => 'general',
-            ]);
+            // Fila «General» siempre (lleva el comentario); los demás aspectos solo si tienen estrellas
+            $creadas = [];
+            foreach (array_keys(Review::ASPECTOS) as $clave) {
+                $valor = isset($estrellas[$clave]) ? $estrellas[$clave] : null;
+                $esGeneral = $clave === 'General';
+                if (!$esGeneral && $valor === null) {
+                    continue;
+                }
+                $creadas[] = Review::create([
+                    'id_rsv_reservas'      => $validatedData['id_rsv_reservas'],
+                    'id_user_autor'        => $validatedData['id_user'],
+                    'id_rsv_tipo_receptor' => $idTipoReceptor,   // ← FIX 1364
+                    'puntuacion'           => $valor,            // NULL = sin estrellas
+                    'comentario'           => $esGeneral ? ($validatedData['comentario'] ?? null) : null,
+                    'tipo_evaluacion'      => $clave,
+                ]);
+            }
 
             DB::commit();
 
             return response()->json([
                 'success' => true,
-                'message' => 'Reseña creada exitosamente.',
-                'data'    => $review,
+                'message' => 'Calificación guardada.',
+                'data'    => $creadas,
             ], 201);
 
         } catch (\Throwable $e) {

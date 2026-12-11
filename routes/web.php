@@ -946,6 +946,10 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         Route::post('resenas/{resena}/rechazar', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'rechazar'])->name('resenas.rechazar');
         Route::post('resenas/{resena}/responder', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'responder'])->name('resenas.responder');
         Route::post('novedades/{novedad}/estado', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'novedadEstado'])->name('novedades.estado');
+        // Panel admin · Encuestas → Preguntas del cuestionario (escritura: rsv.encuestas.configurar)
+        Route::post('encuestas/preguntas', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'store'])->name('encuestas.preguntas.store');
+        Route::post('encuestas/preguntas/{pregunta}', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'update'])->whereNumber('pregunta')->name('encuestas.preguntas.update');
+        Route::post('encuestas/preguntas/{pregunta}/retirar', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'retirar'])->whereNumber('pregunta')->name('encuestas.preguntas.retirar');
 
         // Panel admin · Propiedades → Indicadores: reservas por estado y por inmueble (filtro de periodo)
         Route::get('inmuebles-indicadores', \App\Http\Controllers\Rsv\InmuebleIndicadoresController::class)->name('inmuebles-indicadores');
@@ -1040,6 +1044,12 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         Route::resource('historial-estados', HistorialEstadoController::class)->parameters(['historial-estados' => 'rsvEstadoLog']);
 
         // --- C. Finanzas y Pasarelas de Pago ---
+        // Verificación de pago en un paso: aprobar + confirmar reserva, o rechazar soporte (rsv.pagos.validar)
+        Route::post('transacciones/{rsvTransaccion}/verificar', [TransaccionFinancieraController::class, 'verificar'])
+            ->name('transacciones.verificar');
+        // Un pago aprobado no se elimina: se anula la aprobación (vuelve a Pendiente) con observación
+        Route::post('transacciones/{rsvTransaccion}/anular-aprobacion', [TransaccionFinancieraController::class, 'anularAprobacion'])
+            ->name('transacciones.anular-aprobacion');
         Route::resource('transacciones', TransaccionFinancieraController::class)->parameters(['transacciones' => 'rsvTransaccion']);
         Route::resource('pasarelas', PasarelaController::class)->parameters(['pasarelas' => 'rsvPasarela']);
 

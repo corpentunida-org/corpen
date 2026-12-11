@@ -172,6 +172,9 @@
     .reservas-soft .rt-step.active .rt-dot  { background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 0 0 3px var(--accent-bg); }
     .reservas-soft .rt-step.terminal .rt-dot { background:#fdf1f1; border-color:#e0b4b4; color:#b05c5c; }
     .reservas-soft .rt-step.active.terminal .rt-dot { background:#b05c5c; border-color:#b05c5c; color:#fff; box-shadow:0 0 0 3px #fdf1f1; }
+    .reservas-soft .rt-step.apagado { opacity:.4; }
+    .reservas-soft .rt-step.active.terminal .rt-name { color:#b05c5c; font-weight:700; }
+    .reservas-soft button:disabled { opacity:.45; cursor:not-allowed; }
     .reservas-soft .rt-line { position:absolute; top:9px; left:-50%; width:100%; height:2px; background:var(--grid-2); z-index:0; }
     .reservas-soft .rt-step.done .rt-line { background:var(--accent); }
     .reservas-soft .rt-step:first-child .rt-line { display:none; }
@@ -267,7 +270,7 @@
     };
     $esTerminal = function ($name) {
         $s = mb_strtolower((string) $name);
-        return str_contains($s, 'cancela') || str_contains($s, 'rechaz');
+        return str_contains($s, 'cancela') || str_contains($s, 'rechaz') || str_contains($s, 'anula') || str_contains($s, 'incumpl');
     };
     $parseFecha = function ($v) {
         if (empty($v)) return null;
@@ -349,8 +352,19 @@
     $curKey = ($reservaSel && $steps->isNotEmpty())
         ? $steps->search(fn ($s) => (string) $s->id === (string) $reservaSel->id_rsv_statuses)
         : false;
+    // Reserva cerrada (cancelada, rechazada, anulada o incumplida): queda en solo lectura; solo se
+    // puede reabrir cambiando el estado.
+    $reservaCerrada = $curKey !== false && $esTerminal($steps[$curKey]->name);
+    $txtCerrada = $reservaCerrada ? 'Reserva ' . mb_strtolower($steps[$curKey]->name) . ': solo lectura. Para modificarla, primero cambia su estado.' : '';
+    // Cancelada: el estado ya no se cambia; solo un administrador (rsv.config.gestionar) puede reabrirla
+    $reservaCancelada = $curKey !== false && str_contains(mb_strtolower($steps[$curKey]->name), 'cancel');
+    $puedeReabrirCancelada = \App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::CONFIG);
+    if ($reservaCancelada) {
+        $txtCerrada = 'Reserva cancelada: no se puede modificar ni cambiar de estado.'
+            . ($puedeReabrirCancelada ? ' Como administrador puedes reabrirla.' : ' Si es necesario, comunícate con un administrador del módulo de reservas.');
+    }
     $siguiente = null;
-    if ($curKey !== false) {
+    if ($curKey !== false && !$reservaCerrada) {
         for ($i = $curKey + 1; $i < $steps->count(); $i++) {
             if (!$esTerminal($steps[$i]->name)) { $siguiente = $steps[$i]; break; }
         }
@@ -650,7 +664,8 @@
                     <span class="count-badge"><b>{{ ($reservaSel->huespedes ?? collect())->count() }}</b></span>
                 </span>
                 @if($rutaHuespedStore)
-                    <button type="button" class="btn-green" data-bs-toggle="modal" data-bs-target="#rsvModalAddHuesped" title="Registrar un huésped adicional en la reserva">
+                    <button type="button" class="btn-green" data-bs-toggle="modal" data-bs-target="#rsvModalAddHuesped" @disabled($reservaCerrada)
+                            title="{{ $reservaCerrada ? $txtCerrada : 'Registrar un huésped adicional en la reserva' }}">
                         <i class="bi bi-person-plus" style="font-size:8px;"></i> Añadir
                     </button>
                 @endif
@@ -674,7 +689,8 @@
                             <span class="sub">{{ $huesped->tipo_documento ?? 'Doc.' }} {{ $huesped->numero_documento ?? 'N/A' }}</span>
                         </div>
                         <div class="d-flex align-items-center" style="gap:5px;">
-                            <button type="button" class="btn-mini rsv-huesped-edit" title="Corregir nombre o documento de este huésped">
+                            <button type="button" class="btn-mini rsv-huesped-edit" @disabled($reservaCerrada)
+                                    title="{{ $reservaCerrada ? $txtCerrada : 'Corregir nombre o documento de este huésped' }}">
                                 <i class="bi bi-pencil" style="font-size:7.5px;"></i> Editar
                             </button>
                         </div>
@@ -698,7 +714,8 @@
                     <span class="count-badge"><b>{{ ($reservaSel->historialEndosos ?? collect())->count() }}</b></span>
                 </span>
                 @if($rutaEndosoStore)
-                    <button type="button" class="btn-green" data-bs-toggle="modal" data-bs-target="#modalAddEndoso" title="Transferir la titularidad a otra persona (queda registrado con motivo)">
+                    <button type="button" class="btn-green" data-bs-toggle="modal" data-bs-target="#modalAddEndoso" @disabled($reservaCerrada)
+                            title="{{ $reservaCerrada ? $txtCerrada : 'Transferir la titularidad a otra persona (queda registrado con motivo)' }}">
                         <i class="bi bi-arrow-left-right" style="font-size:8px;"></i> Transferir
                     </button>
                 @endif
@@ -740,7 +757,8 @@
                     <span class="count-badge"><b>{{ ($reservaSel->transacciones ?? collect())->count() }}</b></span>
                 </span>
                 @if($rutaPagoStore)
-                    <button type="button" class="btn-green" data-bs-toggle="modal" data-bs-target="#modalAddPago" title="Registrar un abono o pago de esta reserva">
+                    <button type="button" class="btn-green" data-bs-toggle="modal" data-bs-target="#modalAddPago" @disabled($reservaCerrada)
+                            title="{{ $reservaCerrada ? $txtCerrada : 'Registrar un abono o pago de esta reserva' }}">
                         <i class="bi bi-plus-circle" style="font-size:8px;"></i> Nuevo Pago
                     </button>
                 @endif
@@ -824,16 +842,18 @@
                         @php
                             $isTerm = $esTerminal($s->name);
                             $cls = 'rt-step' . ($isTerm ? ' terminal' : '');
-                            if ($curKey !== false) {
-                                if ($i < $curKey && !$isTerm) $cls .= ' done';
-                                if ($i === $curKey)           $cls .= ' active';
-                            }
-                            if ($rutaEstado) $cls .= ' clickable';
+                            // Cerrada: no se marcan pasos como hechos (el orden de la lista no dice cuáles se
+                            // recorrieron; eso está en «Últimos movimientos»).
+                            $hecho = $curKey !== false && !$reservaCerrada && $i < $curKey && !$isTerm;
+                            if ($hecho)           $cls .= ' done';
+                            if ($i === $curKey)   $cls .= ' active';
+                            if ($reservaCerrada && $i !== $curKey) $cls .= ' apagado';
+                            if ($rutaEstado && !$reservaCerrada) $cls .= ' clickable';
                         @endphp
                         <div class="{{ $cls }}" data-stid="{{ $s->id }}" title="{{ $s->name }}{{ $isTerm ? ' (estado terminal)' : '' }}">
                             <span class="rt-line"></span>
                             <span class="rt-dot">
-                                @if($curKey !== false && $i < $curKey && !$isTerm)<i class="bi bi-check-lg"></i>
+                                @if($hecho)<i class="bi bi-check-lg"></i>
                                 @elseif($curKey !== false && $i === $curKey)<i class="bi bi-geo-alt-fill"></i>
                                 @else{{ $i + 1 }}@endif
                             </span>
@@ -842,8 +862,20 @@
                     @endforeach
                 </div>
 
-                @if($rutaEstado)
-                    <form method="POST" action="{{ route($rutaEstado, $reservaSel->id) }}" id="rsvEstadoForm" class="rsv-ajax-form p-2 rounded" style="background:#fff7ed; border:2px solid #fb923c; box-shadow:0 0 0 3px rgba(251,146,60,.15);">
+                @if($rutaEstado && $reservaCerrada)
+                    <div class="p-2 rounded mb-1" style="background:#fdf1f1; border:1px solid #e0b4b4; font-size:9px; color:#7f1d1d;">
+                        <i class="bi bi-lock-fill me-1"></i> <b>{{ $txtCerrada }}</b>
+                        @if(!$reservaCancelada || $puedeReabrirCancelada)
+                            <button type="button" class="btn-mini mt-1 d-block" onclick="var f=document.getElementById('rsvEstadoForm'); f.classList.remove('d-none'); this.remove();">
+                                <i class="bi bi-unlock"></i> {{ $reservaCancelada ? 'Reabrir (administrador)' : 'Reabrir o cambiar estado' }}
+                            </button>
+                        @endif
+                    </div>
+                @endif
+                @if($rutaEstado && (!$reservaCancelada || $puedeReabrirCancelada))
+                    <form method="POST" action="{{ route($rutaEstado, $reservaSel->id) }}" id="rsvEstadoForm" class="rsv-ajax-form p-2 rounded {{ $reservaCerrada ? 'd-none' : '' }}"
+                          data-actual="{{ $curKey !== false ? $steps[$curKey]->name : '' }}" data-codigo="{{ $reservaSel->codigo_reserva ?: '#' . $reservaSel->id }}"
+                          style="background:#fff7ed; border:2px solid #fb923c; box-shadow:0 0 0 3px rgba(251,146,60,.15);">
                         @csrf @method('PATCH')
                         <label class="lbl" style="color:#c2410c;"><i class="bi bi-pencil-square me-1"></i>Actualizar estado a</label>
                         <select name="id_rsv_statuses" id="rsvEstadoSelect" class="form-select form-select-sm mb-1 fw-semibold" style="font-size:9px; color:var(--ink-2);" title="Elige el nuevo estado de la reserva">
@@ -854,11 +886,11 @@
                             @endforeach
                         </select>
                         <input type="text" name="comentario" class="form-control form-control-sm mb-2" style="font-size:9px;" placeholder="Nota para auditoría (opcional)…" title="Este comentario quedará en el historial">
-                        <button type="submit" class="btn-green w-100 justify-content-center" style="padding:4px 10px;" title="Aplicar el cambio de estado (p. ej. Cancelada para anular la reserva)">
-                            <i class="bi bi-pencil-square"></i> Eliminar o modificar estado
+                        <button type="submit" class="btn-green w-100 justify-content-center" style="padding:4px 10px;" title="Aplicar el cambio de estado (pide confirmación)">
+                            <i class="bi bi-pencil-square"></i> Cambiar estado
                         </button>
                     </form>
-                @else
+                @elseif(!$rutaEstado)
                     <div class="st-warn"><i class="bi bi-plug me-1"></i> Ruta <code>PATCH rsv.reservas.cambiar_estado</code> no detectada.</div>
                 @endif
 
@@ -907,10 +939,14 @@
                 @forelse(($reservaSel->reviews ?? collect()) as $rev)
                     <div class="list-item-app">
                         <div class="d-flex justify-content-between align-items-center">
-                            <span class="star-rating" title="Puntuación: {{ $rev->puntuacion ?? $rev->calificacion ?? 0 }}/5">
-                                @php $puntos = (int) ($rev->puntuacion ?? $rev->calificacion ?? 0); @endphp
-                                @for($s=1; $s<=5; $s++)<i class="bi bi-star-fill {{ $s <= $puntos ? 'filled' : '' }}"></i>@endfor
-                            </span>
+                            @if(($rev->puntuacion ?? $rev->calificacion ?? null) === null)
+                                <span class="sub" title="El asociado no dio estrellas: no cuenta en indicadores">Sin estrellas</span>
+                            @else
+                                <span class="star-rating" title="Puntuación: {{ $rev->puntuacion ?? $rev->calificacion }}/5">
+                                    @php $puntos = (int) ($rev->puntuacion ?? $rev->calificacion); @endphp
+                                    @for($s=1; $s<=5; $s++)<i class="bi bi-star-fill {{ $s <= $puntos ? 'filled' : '' }}"></i>@endfor
+                                </span>
+                            @endif
                             <span class="sub">{{ optional($rev->created_at)->format('d/m/Y') }}</span>
                         </div>
                         <div class="sub mt-1">Por: {{ optional($rev->autor)->name ?? 'Sistema' }}</div>
@@ -1789,6 +1825,30 @@
                 if (uSearch) { uSearch.focus(); }
                 return;
             }
+        }
+
+        // Cambio de estado: confirmación según el caso (cancelar, incumplida, reabrir, avanzar…)
+        if (form.id === 'rsvEstadoForm') {
+            var selE = form.querySelector('#rsvEstadoSelect');
+            var nuevo = selE ? (selE.options[selE.selectedIndex].text || '').split('·')[0].trim() : '';
+            var actual = form.getAttribute('data-actual') || '';
+            var codE = form.getAttribute('data-codigo') || '';
+            if (nuevo === actual) { rsvToast('La reserva ya está en «' + actual + '». Elige otro estado.', true); return; }
+            var n = nuevo.toLowerCase(), a = actual.toLowerCase();
+            var esCierre = function (t) { return /cancela|rechaz|anula|incumpl/.test(t); };
+            var msg;
+            if (/cancela/.test(n)) {
+                msg = '¿Seguro que deseas CANCELAR la reserva ' + codE + '?\n\nLas fechas quedarán libres y la reserva pasará a solo lectura (no se podrán agregar huéspedes, pagos ni transferencias).';
+            } else if (/incumpl/.test(n)) {
+                msg = '¿Confirmas marcar la reserva ' + codE + ' como INCUMPLIDA?\n\nLas fechas quedarán libres y la reserva pasará a solo lectura.';
+            } else if (/rechaz|anula/.test(n)) {
+                msg = '¿Confirmas pasar la reserva ' + codE + ' a «' + nuevo + '»?\n\nQuedará en solo lectura.';
+            } else if (esCierre(a)) {
+                msg = '¿Deseas REABRIR la reserva ' + codE + ' (de «' + actual + '» a «' + nuevo + '»)?\n\nVolverá a ocupar sus fechas si siguen disponibles y se podrá modificar de nuevo.';
+            } else {
+                msg = '¿Cambiar el estado de la reserva ' + codE + ' de «' + actual + '» a «' + nuevo + '»?';
+            }
+            if (!confirm(msg)) { return; }
         }
 
         var dc = form.getAttribute('data-confirm');

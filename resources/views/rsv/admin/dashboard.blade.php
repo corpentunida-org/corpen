@@ -244,7 +244,7 @@
                         </li>
                         <li class="nav-item" role="presentation">
                             <button class="nav-link" data-bs-toggle="tab" data-bs-target="#global-finanzas" type="button" role="tab">
-                                <i class="bi bi-wallet2 me-1"></i> Finanzas
+                                <i class="bi bi-wallet2 me-1"></i> Verificación de Pago
                                 <span class="badge bg-light text-secondary border ms-1 kpi-money">{{ $fmtMoney($tabFinanzas ?? 0) }}</span>
                             </button>
                         </li>
@@ -343,7 +343,7 @@
                         <div class="tab-pane fade" id="global-finanzas" role="tabpanel">
                             <div class="subnav-fusion d-flex align-items-center justify-content-between flex-wrap gap-2">
                                 <div class="d-flex align-items-center gap-2 text-success-emphasis fw-bold small">
-                                    <i class="bi bi-diagram-3-fill"></i> Ecosistema Financiero:
+                                    <i class="bi bi-diagram-3-fill"></i> Verificación de Pago:
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#global-finanzas" id="finanzasSubTabs" role="tablist">
                                     <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#fin-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
@@ -594,7 +594,7 @@
                         </li>
                         <li class="nav-item" role="presentation">
                             <button class="nav-link" data-bs-toggle="tab" data-bs-target="#finanzas" type="button" role="tab">
-                                <i class="bi bi-wallet2 me-1"></i> Finanzas
+                                <i class="bi bi-wallet2 me-1"></i> Verificación de Pago
                                 <span class="badge bg-light text-secondary border ms-1 kpi-money">{{ $fmtMoney($ingresosInmueble ?? 0) }}</span>
                             </button>
                         </li>
@@ -696,7 +696,7 @@
                         <div class="tab-pane fade" id="finanzas" role="tabpanel">
                             <div class="subnav-fusion d-flex align-items-center justify-content-between flex-wrap gap-2">
                                 <div class="d-flex align-items-center gap-2 text-success-emphasis fw-bold small">
-                                    <i class="bi bi-diagram-3-fill"></i> Ecosistema Financiero:
+                                    <i class="bi bi-diagram-3-fill"></i> Verificación de Pago:
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#finanzas" id="singleFinanzasSubTabs" role="tablist">
                                     <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#single-fin-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>

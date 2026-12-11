@@ -275,7 +275,7 @@
                 <div style="max-width: 660px;">
                     <div class="d-flex align-items-center gap-2 mb-1">
                         <span class="badge bg-success text-white fw-bold" style="font-size: 7.5px; letter-spacing: .5px; text-transform: uppercase;">
-                            <i class="bi bi-shield-check me-1"></i> Ecosistema Financiero RSV
+                            <i class="bi bi-shield-check me-1"></i> Verificación de Pago RSV
                         </span>
                         <span class="badge rounded-pill" style="font-size: 7px; background: rgba(2,6,23,.94); color: #38bdf8; border: 1px solid #334155; font-family: ui-monospace, monospace;">
                             FIN-v2.0-DBG

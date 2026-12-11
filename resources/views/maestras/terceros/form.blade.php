@@ -430,6 +430,41 @@
                                             <option value="V" @selected($value == 'V')>Masculino</option>
                                             <option value="H" @selected($value == 'H')>Femenino</option>
                                         </select>
+                                    @elseif(in_array($field, ['estado', 'est_civil', 'tipo_ter', 'tip_pers', 'tdoc', 'dv', 'digito_v', 'parentesco']))
+                                        @php
+                                            // Listas: catálogo de la base cuando existe (mismos que SGRH) o lista fija.
+                                            $esNuevo = !($tercero->exists ?? false);
+                                            $opciones = match ($field) {
+                                                'estado' => collect(['1' => 'Activo', '0' => 'Inactivo']),
+                                                'tip_pers' => collect(['1' => 'Natural', '2' => 'Jurídica']),
+                                                'tdoc' => ($tiposDocumento ?? collect())->mapWithKeys(fn ($n, $c) => [(string) $c => $c . ' - ' . $n]),
+                                                'est_civil' => $estadosCiviles ?? collect(),
+                                                'parentesco' => $parentescos ?? collect(),
+                                                'tipo_ter' => $tipos->mapWithKeys(fn ($t) => [(string) $t->id => $t->nombre]),
+                                                default => collect(range(0, 9))->mapWithKeys(fn ($d) => [(string) $d => (string) $d]),
+                                            };
+                                            $predeterminado = $esNuevo ? ['estado' => '1', 'tip_pers' => '1', 'tdoc' => '13'][$field] ?? '' : '';
+                                            $sel = (string) $value !== '' ? (string) $value : $predeterminado;
+                                            // Datos heredados (ej. estado "A", tdoc "42", tipo_ter "A") se conservan
+                                            // como opción para no perderlos al editar.
+                                            $sinMapear = $sel !== '' && !$opciones->has($sel);
+                                        @endphp
+                                        <select name="{{ $field }}" id="campo_{{ $field }}"
+                                            class="form-select @error($field) is-invalid @enderror">
+                                            <option value="">{{ in_array($field, ['dv', 'digito_v']) ? '—' : 'Seleccione...' }}</option>
+                                            @foreach ($opciones as $codigo => $nombre)
+                                                <option value="{{ $codigo }}" @selected($sel === (string) $codigo)>{{ $nombre }}</option>
+                                            @endforeach
+                                            @if ($sinMapear)
+                                                <option value="{{ $sel }}" selected>{{ $sel }} (valor actual sin mapear)</option>
+                                            @endif
+                                        </select>
+                                        @if ($field === 'dv')
+                                            <small class="text-muted">Obligatorio si el documento es NIT; se calcula solo a partir del NIT.</small>
+                                        @endif
+                                        @error($field)
+                                            <div class="invalid-feedback">{{ $message }}</div>
+                                        @enderror
                                     @elseif(str_contains($field, 'email'))
                                         <input type="email" name="{{ $field }}"
                                             class="form-control @error($field) is-invalid @enderror"
@@ -484,6 +519,41 @@
 </div>
 
 <script>
+    // Dígito de verificación DIAN: solo cuando el tipo de documento es NIT (31).
+    (function() {
+        var form = document.getElementById('form{{ $buttonText }}Ter');
+        if (!form) return;
+        var tdoc = form.querySelector('#campo_tdoc');
+        var dv = form.querySelector('#campo_dv');
+        var cod = form.querySelector('input[name="cod_ter"]');
+        var codFijo = @json((string) ($tercero->cod_ter ?? ''));
+        if (!tdoc || !dv) return;
+
+        function calcularDv(nit) {
+            var pesos = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
+            var d = String(nit || '').replace(/\D/g, '');
+            if (!d || d.length > pesos.length) return '';
+            var suma = 0;
+            for (var i = 0; i < d.length; i++) {
+                suma += parseInt(d.charAt(d.length - 1 - i), 10) * pesos[i];
+            }
+            var r = suma % 11;
+            return String(r > 1 ? 11 - r : r);
+        }
+
+        function actualizar() {
+            var esNit = tdoc.value === '31';
+            dv.required = esNit;
+            if (!esNit) return;
+            var calc = calcularDv(cod ? cod.value : codFijo);
+            if (calc !== '') dv.value = calc;
+        }
+
+        tdoc.addEventListener('change', actualizar);
+        if (cod) cod.addEventListener('input', actualizar);
+        dv.required = tdoc.value === '31';
+    })();
+
     $('#form{{ $buttonText }}Ter').submit(function(event) {
         var form = this;
         if (!form.checkValidity()) {

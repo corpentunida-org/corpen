@@ -275,10 +275,56 @@ class EncuestaService
      */
     public function cerrarPregunta(EncuestaPregunta $pregunta): int
     {
-        return DB::transaction(function () use ($pregunta) {
-            $actual = EncuestaPregunta::versionVigente();
+        return $this->nuevaVersion(function (int $actual) use ($pregunta) {
             $pregunta->forceFill(['version_hasta' => $actual])->save();
-            $nueva = $actual + 1;
+        });
+    }
+
+    /** Agrega una pregunta al cuestionario desde una versión nueva. */
+    public function agregarPregunta(array $datos): EncuestaPregunta
+    {
+        $creada = null;
+        $this->nuevaVersion(function (int $actual, int $nueva) use ($datos, &$creada) {
+            $creada = EncuestaPregunta::create(array_merge($datos, ['version_desde' => $nueva, 'version_hasta' => null]));
+        });
+        return $creada;
+    }
+
+    /**
+     * Modifica una pregunta vigente. Sin respuestas se edita en su lugar; con respuestas se
+     * cierra y se crea una copia modificada desde una versión nueva (las respuestas ya dadas
+     * conservan la pregunta original). El orden solo es presentación: se cambia en su lugar.
+     */
+    public function modificarPregunta(EncuestaPregunta $pregunta, array $datos): EncuestaPregunta
+    {
+        $soloOrden = collect($datos)->except('orden')->every(fn ($v, $k) => $pregunta->{$k} == $v);
+        if ($soloOrden || !$pregunta->respuestas()->exists()) {
+            $pregunta->fill($datos)->save();
+            return $pregunta;
+        }
+
+        $nuevaPregunta = null;
+        $this->nuevaVersion(function (int $actual, int $nueva) use ($pregunta, $datos, &$nuevaPregunta) {
+            $pregunta->forceFill(['version_hasta' => $actual])->save();
+            $nuevaPregunta = EncuestaPregunta::create(array_merge(
+                $pregunta->only(['texto', 'tipo', 'aspecto', 'obligatoria', 'detalle_si', 'orden']),
+                $datos,
+                ['version_desde' => $nueva, 'version_hasta' => null]
+            ));
+        });
+        return $nuevaPregunta;
+    }
+
+    /**
+     * Abre una versión nueva del cuestionario: $cambios recibe (versión actual, versión nueva) y
+     * las encuestas PENDIENTES (aún sin respuestas) pasan a la versión nueva.
+     */
+    private function nuevaVersion(callable $cambios): int
+    {
+        return DB::transaction(function () use ($cambios) {
+            $actual = EncuestaPregunta::versionVigente();
+            $nueva  = $actual + 1;
+            $cambios($actual, $nueva);
             Encuesta::pendientes()->where('version', '<', $nueva)->update(['version' => $nueva]);
             return $nueva;
         });

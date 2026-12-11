@@ -263,6 +263,16 @@ class TransaccionFinancieraController extends Controller
                 ], 404);
             }
 
+            // Un pago aprobado no cambia de estado desde «Editar»: hay que usar «Anular aprobación»
+            // (observación obligatoria). Los demás datos sí se pueden corregir.
+            if (self::estaAprobado($transaccion) && array_key_exists('estado_pago', $validatedData)
+                && mb_strtolower(trim((string) $validatedData['estado_pago'])) !== mb_strtolower(trim((string) $transaccion->estado_pago))) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'El pago está aprobado: para cambiar su estado usa «Anular aprobación» y deja la observación.',
+                ], 422);
+            }
+
             // motivo_rechazo no es columna: solo viaja en el correo al asociado
             $motivoRechazo = trim((string) ($validatedData['motivo_rechazo'] ?? ''));
             unset($validatedData['motivo_rechazo']);
@@ -296,6 +306,220 @@ class TransaccionFinancieraController extends Controller
                 'message' => 'Ocurrió un error al actualizar la transacción financiera.',
                 'error'   => config('app.debug') ? $e->getMessage() : null,
             ], 500);
+        }
+    }
+
+    /** Marca en el historial de la reserva de la revisión de comprobante (una sola vez por reserva). */
+    public const PREFIJO_REVISION = 'Revisión de comprobante solicitada';
+
+    /** Historial de la revisión ya solicitada para la reserva (null si nunca se pidió). */
+    public static function revisionSolicitada(int $idReserva): ?\App\Models\Rsv\HistorialEstado
+    {
+        return \App\Models\Rsv\HistorialEstado::where('id_rsv_reservas', $idReserva)
+            ->where('comentario', 'like', self::PREFIJO_REVISION . '%')
+            ->orderBy('id')
+            ->first();
+    }
+
+    /**
+     * Verificación de pago en un paso (mismo flujo del módulo Reservas anterior):
+     *  - confirmar: el pago queda Aprobado y, si la reserva está Pendiente, pasa a Confirmada
+     *    (con historial). Si se pide, se avisa al asociado por correo.
+     *  - rechazar: el pago queda Rechazado; la observación es el motivo que recibe el asociado
+     *    junto con el nuevo plazo para subir otro soporte.
+     *  - revision: correo al asociado para que revise el comprobante, con 3 días hábiles para cargar
+     *    uno correcto. Solo UNA vez por reserva; el pago sigue Pendiente y al vencer el plazo quien
+     *    valida decide (confirmar o rechazar).
+     * La observación es obligatoria y queda en el historial de la reserva.
+     */
+    public function verificar(Request $request, string $id): JsonResponse
+    {
+        $datos = $request->validate([
+            'accion'      => 'required|in:confirmar,rechazar,revision',
+            'observacion' => 'required|string|max:500',
+            'notificar'   => 'nullable|boolean',
+        ], [
+            'observacion.required' => 'Escribe una observación: queda en el historial de la reserva.',
+        ]);
+
+        $tx = TransaccionFinanciera::with(['reserva.status', 'reserva.user', 'reserva.inmueble'])->find($id);
+        if (!$tx || !$tx->reserva) {
+            return response()->json(['success' => false, 'message' => 'La transacción o su reserva no existe.'], 404);
+        }
+
+        $estadoPago = mb_strtolower((string) $tx->estado_pago);
+        if (str_contains($estadoPago, 'anul')) {
+            return response()->json(['success' => false, 'message' => 'La transacción está anulada; no se puede verificar.'], 422);
+        }
+
+        $reserva    = $tx->reserva;
+        $confirmar  = $datos['accion'] === 'confirmar';
+        $notificar  = $request->boolean('notificar');
+        $obs        = trim($datos['observacion']);
+        $estadoRes  = mb_strtolower((string) optional($reserva->status)->name);
+
+        if ($datos['accion'] === 'revision') {
+            return $this->solicitarRevision($tx, $reserva, $obs);
+        }
+
+        if ($confirmar && \App\Models\Rsv\Status::liberaFechas($reserva)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'La reserva está ' . (optional($reserva->status)->name ?: 'cerrada')
+                    . ': no se puede confirmar desde aquí. Comunícate con un administrador del módulo de reservas.',
+            ], 422);
+        }
+
+        $idConfirmada = $confirmar && str_contains($estadoRes, 'pendien')
+            ? \App\Models\Rsv\Status::whereRaw('LOWER(name) LIKE ?', ['%confirm%'])->value('id')
+            : null;
+
+        try {
+            DB::transaction(function () use ($tx, $reserva, $confirmar, $obs, $idConfirmada) {
+                $tx->update(['estado_pago' => $confirmar ? 'Aprobado' : 'Rechazado']);
+
+                $anterior = $reserva->id_rsv_statuses;
+                if ($idConfirmada) {
+                    $reserva->update(['id_rsv_statuses' => $idConfirmada]);
+                }
+                \App\Models\Rsv\HistorialEstado::create([
+                    'id_rsv_reservas'          => $reserva->id,
+                    'id_rsv_statuses_anterior' => $anterior,
+                    'id_rsv_statuses_nuevo'    => $idConfirmada ?: $anterior,
+                    'id_user'                  => auth()->id() ?? $reserva->id_user,
+                    'comentario'               => ($confirmar ? 'Pago verificado' : 'Soporte de pago rechazado')
+                        . ' (TX #' . $tx->id . ', $' . number_format((float) $tx->monto, 0, ',', '.') . '): ' . $obs,
+                ]);
+            });
+        } catch (Throwable $e) {
+            Log::error('Rsv verificar pago: ' . $e->getMessage(), ['transaccion' => $tx->id]);
+            return response()->json([
+                'success' => false,
+                'message' => 'No se pudo registrar la verificación.',
+                'error'   => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
+        }
+
+        $reserva->refresh()->load(['status', 'user', 'inmueble']);
+        if ($notificar) {
+            $confirmar
+                ? $this->notificarPagoVerificado($tx, $reserva, $obs)
+                : $this->notificarSoporteRechazado($tx->fresh(['reserva']), $obs);
+        }
+
+        $msg = $confirmar
+            ? ($idConfirmada ? 'Pago aprobado y reserva ' . $reserva->codigo_reserva . ' confirmada.' : 'Pago aprobado. La reserva sigue en estado ' . (optional($reserva->status)->name ?: '—') . '.')
+            : 'Soporte rechazado. El asociado debe subir un nuevo comprobante.';
+
+        return response()->json([
+            'success' => true,
+            'message' => $msg . ($notificar ? ' Se notificó por correo.' : ''),
+            'data'    => ['id' => $tx->id, 'estado_pago' => $tx->estado_pago, 'reserva_estado' => optional($reserva->status)->name],
+        ]);
+    }
+
+    /**
+     * «Pedir revisión»: correo al asociado para que revise su comprobante y cargue uno correcto
+     * dentro de 3 días hábiles. Una sola vez por reserva (queda marcada en el historial). El pago
+     * no cambia de estado: al vencer el plazo, quien valida confirma o rechaza.
+     */
+    private function solicitarRevision(TransaccionFinanciera $tx, $reserva, string $obs): JsonResponse
+    {
+        if (\App\Models\Rsv\Status::liberaFechas($reserva)) {
+            return response()->json(['success' => false, 'message' => 'La reserva está ' . (optional($reserva->status)->name ?: 'cerrada') . '; no aplica pedir revisión.'], 422);
+        }
+        $previa = self::revisionSolicitada($reserva->id);
+        if ($previa) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ya se pidió revisar el comprobante de esta reserva el ' . optional($previa->created_at)->format('d/m/Y')
+                    . ' (solo se permite una vez). Ahora confirma o rechaza el soporte.',
+            ], 422);
+        }
+        $user = $reserva->user;
+        if (!$user || empty($user->email)) {
+            return response()->json(['success' => false, 'message' => 'El asociado no tiene correo registrado: no se le puede enviar la solicitud.'], 422);
+        }
+
+        $limite = ReservaController::fechaLimitePago(now());
+        $fmt = fn ($f) => \Illuminate\Support\Carbon::parse($f)->locale('es')->translatedFormat('l j \d\e F \d\e Y');
+
+        \App\Models\Rsv\HistorialEstado::create([
+            'id_rsv_reservas'          => $reserva->id,
+            'id_rsv_statuses_anterior' => $reserva->id_rsv_statuses,
+            'id_rsv_statuses_nuevo'    => $reserva->id_rsv_statuses,
+            'id_user'                  => auth()->id() ?? $reserva->id_user,
+            'comentario'               => self::PREFIJO_REVISION . ' (TX #' . $tx->id . '), plazo hasta el '
+                . $limite->format('d/m/Y') . ': ' . $obs,
+        ]);
+
+        try {
+            $texto = 'Al revisar el soporte de pago por <strong>$' . number_format((float) $tx->monto, 0, ',', '.') . ' COP</strong> '
+                . 'de su reserva <strong>' . e($reserva->codigo_reserva) . '</strong> en <strong>' . e(optional($reserva->inmueble)->name ?? 'el inmueble') . '</strong> '
+                . 'encontramos algo que debemos aclarar antes de validarlo.<br><br>'
+                . '<strong>Por favor revise:</strong> ' . nl2br(e($obs)) . '<br><br>'
+                . 'Tiene plazo hasta el <strong>' . e($fmt($limite)) . '</strong> para cargar el comprobante correcto desde el Portal de Reservas. '
+                . 'Este plazo adicional se concede una sola vez. ¡Dios le bendiga!';
+
+            Mail::to($user->email)->send(new ReservaInmueble(
+                $user->name,
+                $texto,
+                'Revise su comprobante de pago · Reserva ' . $reserva->codigo_reserva,
+                false,
+                null,
+                url(route('rsv.cliente.portal')) . '?tab=pagos-transacciones&reserva_id=' . $reserva->id . '&subir=1',
+                'Cargar el comprobante correcto'
+            ));
+        } catch (Throwable $e) {
+            Log::error('Rsv revisión de comprobante: no se pudo enviar el correo (tx ' . $tx->id . '): ' . $e->getMessage());
+            return response()->json([
+                'success' => true,
+                'message' => 'La revisión quedó registrada (plazo hasta el ' . $limite->format('d/m/Y') . '), pero el correo no se pudo enviar. Avísale al asociado por otro medio.',
+                'data'    => ['id' => $tx->id],
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Se le pidió al asociado revisar el comprobante. Plazo hasta el ' . $limite->format('d/m/Y') . '.',
+            'data'    => ['id' => $tx->id],
+        ]);
+    }
+
+    /**
+     * Correo al asociado: su pago fue verificado (y la reserva confirmada, si aplica).
+     * Un fallo del correo solo se registra; no revierte la verificación.
+     */
+    private function notificarPagoVerificado(TransaccionFinanciera $tx, $reserva, string $obs): void
+    {
+        try {
+            $user = $reserva->user;
+            if (!$user || empty($user->email)) {
+                Log::warning('Rsv pago verificado: asociado sin correo', ['transaccion' => $tx->id]);
+                return;
+            }
+            $fmt = fn ($f) => $f ? \Illuminate\Support\Carbon::parse($f)->locale('es')->translatedFormat('l j \d\e F \d\e Y') : '—';
+            $confirmada = str_contains(mb_strtolower((string) optional($reserva->status)->name), 'confirm');
+
+            $texto = 'Verificamos su pago por <strong>$' . number_format((float) $tx->monto, 0, ',', '.') . ' COP</strong> '
+                . 'para la reserva <strong>' . e($reserva->codigo_reserva) . '</strong> en <strong>' . e(optional($reserva->inmueble)->name ?? 'el inmueble') . '</strong>'
+                . ($confirmada ? ' y su reserva quedó <strong>CONFIRMADA</strong>.' : '.') . '<br><br>'
+                . '<strong>Llegada:</strong> ' . e($fmt($reserva->fecha_inicio)) . '<br>'
+                . '<strong>Salida:</strong> ' . e($fmt($reserva->fecha_fin)) . '<br><br>'
+                . '<strong>Observación:</strong> ' . nl2br(e($obs)) . '<br><br>¡Dios le bendiga!';
+
+            Mail::to($user->email)->send(new ReservaInmueble(
+                $user->name,
+                $texto,
+                ($confirmada ? 'Reserva confirmada' : 'Pago verificado') . ' · ' . $reserva->codigo_reserva,
+                true,
+                null,
+                url(route('rsv.cliente.portal')) . '?tab=mis-reservas&reserva_id=' . $reserva->id,
+                'Ver mi reserva',
+                ReservaController::lineamientosCorreo($reserva)
+            ));
+        } catch (Throwable $e) {
+            Log::error('Rsv pago verificado: no se pudo enviar el correo (tx ' . $tx->id . '): ' . $e->getMessage());
         }
     }
 
@@ -386,11 +610,72 @@ class TransaccionFinancieraController extends Controller
      * · Se marca estado_pago = 'Anulado' y se llena 'deleted_at' (excluido del balance).
      * ════════════════════════════════════════════════════════════════
      */
-    public function destroy(string $id): JsonResponse
+    /** ¿El pago está aprobado? (mismos valores que la pestaña Verificación de Pago) */
+    private static function estaAprobado(TransaccionFinanciera $tx): bool
     {
+        return in_array(mb_strtolower(trim((string) $tx->estado_pago)), ['aprobado', 'completado', 'pagado', 'ok'], true);
+    }
+
+    /**
+     * Anular la APROBACIÓN de un pago (no se elimina): vuelve a Pendiente para validarlo de nuevo.
+     * Observación obligatoria, que queda en el historial de la reserva. El estado de la reserva no
+     * se toca: si estaba Confirmada por este pago, se avisa para revisarla en Reservas.
+     */
+    public function anularAprobacion(Request $request, string $id): JsonResponse
+    {
+        $datos = $request->validate([
+            'observacion' => 'required|string|max:500',
+        ], [
+            'observacion.required' => 'Escribe por qué se anula la aprobación: queda en el historial de la reserva.',
+        ]);
+
+        $tx = TransaccionFinanciera::with(['reserva.status'])->find($id);
+        if (!$tx) {
+            return response()->json(['success' => false, 'message' => 'La transacción no existe.'], 404);
+        }
+        if (!self::estaAprobado($tx)) {
+            return response()->json(['success' => false, 'message' => 'Este pago no está aprobado.'], 422);
+        }
+
+        DB::transaction(function () use ($tx, $datos) {
+            $tx->update(['estado_pago' => 'Pendiente']);
+            if ($tx->reserva) {
+                \App\Models\Rsv\HistorialEstado::create([
+                    'id_rsv_reservas'          => $tx->reserva->id,
+                    'id_rsv_statuses_anterior' => $tx->reserva->id_rsv_statuses,
+                    'id_rsv_statuses_nuevo'    => $tx->reserva->id_rsv_statuses,
+                    'id_user'                  => auth()->id() ?? $tx->reserva->id_user,
+                    'comentario'               => 'Aprobación de pago anulada (TX #' . $tx->id . ', $'
+                        . number_format((float) $tx->monto, 0, ',', '.') . '): ' . trim($datos['observacion']),
+                ]);
+            }
+        });
+
+        Log::info('Rsv aprobación de pago anulada', ['transaccion' => $tx->id, 'user' => auth()->id()]);
+
+        $estRes = (string) optional(optional($tx->reserva)->status)->name;
+        $aviso = str_contains(mb_strtolower($estRes), 'confirm')
+            ? ' La reserva sigue Confirmada: si ya no corresponde, cámbiala en Reservas.'
+            : '';
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Aprobación anulada: el pago volvió a Pendiente de validación.' . $aviso,
+            'data'    => ['id' => $tx->id],
+        ]);
+    }
+
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $datos = $request->validate([
+            'observacion' => 'required|string|max:500',
+        ], [
+            'observacion.required' => 'Escribe por qué se anula la transacción: queda en el historial de la reserva.',
+        ]);
+
         try {
             // Nota: find() ya ignora automáticamente los registros que tengan 'deleted_at' lleno.
-            $transaccion = TransaccionFinanciera::find($id);
+            $transaccion = TransaccionFinanciera::with('reserva')->find($id);
 
             if (!$transaccion) {
                 return response()->json([
@@ -399,12 +684,31 @@ class TransaccionFinancieraController extends Controller
                 ], 404);
             }
 
-            DB::transaction(function () use ($transaccion) {
+            // Un pago aprobado no se elimina: primero se anula la aprobación (con su observación)
+            if (self::estaAprobado($transaccion)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Un pago aprobado no se puede eliminar. Usa «Anular aprobación».',
+                ], 422);
+            }
+
+            DB::transaction(function () use ($transaccion, $datos) {
                 // 1. Mantenemos tu lógica de cambiar el estado
                 $transaccion->update(['estado_pago' => 'Anulado']);
-                
+
                 // 2. Aplicamos la eliminación lógica nativa (llena la columna deleted_at)
                 $transaccion->delete();
+
+                if ($transaccion->reserva) {
+                    \App\Models\Rsv\HistorialEstado::create([
+                        'id_rsv_reservas'          => $transaccion->reserva->id,
+                        'id_rsv_statuses_anterior' => $transaccion->reserva->id_rsv_statuses,
+                        'id_rsv_statuses_nuevo'    => $transaccion->reserva->id_rsv_statuses,
+                        'id_user'                  => auth()->id() ?? $transaccion->reserva->id_user,
+                        'comentario'               => 'Transacción anulada (TX #' . $transaccion->id . ', $'
+                            . number_format((float) $transaccion->monto, 0, ',', '.') . '): ' . trim($datos['observacion']),
+                    ]);
+                }
             });
 
             Log::info('Transacción financiera ANULADA y ELIMINADA LÓGICAMENTE', [

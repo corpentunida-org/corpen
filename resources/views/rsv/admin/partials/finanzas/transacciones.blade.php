@@ -19,7 +19,8 @@
     }
     $trxGlobal = empty($trxInmId);
 
-    /* 2. Filtro por rango de fechas (por defecto el mes en curso) + opción "todo=1" */
+    /* 2. Filtro: por defecto (sin fechas ni "todo") se muestran los pagos PENDIENTES DE VALIDACIÓN;
+          si no hay, los últimos 10 aprobados. Con fechas, el rango; con todo=1, el histórico. */
     $trxHoy = now();
     $trxVerTodo = request()->boolean('todo');
     $trxReqDesde = trim((string) request('fecha_desde', ''));
@@ -52,7 +53,11 @@
                     ->orWhere('estado_pago', 'like', $trxQLike)
                     ->orWhere('monto', 'like', $trxQLike);
                 if ($trxQEsId !== null) { $w->orWhere('id', $trxQEsId); }
-                $w->orWhereHas('reserva', function ($r) use ($trxQLike) { $r->where('codigo_reserva', 'like', $trxQLike); })
+                // Reserva: código, y el asociado titular por nombre o cédula
+                $w->orWhereHas('reserva', function ($r) use ($trxQLike) {
+                    $r->where('codigo_reserva', 'like', $trxQLike)
+                      ->orWhereHas('user', fn ($u) => $u->where('nid', 'like', $trxQLike)->orWhere('name', 'like', $trxQLike));
+                })
                   ->orWhereHas('pasarela', function ($p) use ($trxQLike) { $p->where('nombre', 'like', $trxQLike); });
             });
         };
@@ -63,7 +68,10 @@
                     ->orWhere('estado_pago', 'like', $trxQLike)
                     ->orWhere('monto', 'like', $trxQLike);
                 if ($trxQEsId !== null) { $w->orWhere('id', $trxQEsId); }
-                $w->orWhereHas('reserva', function ($r) use ($trxQLike) { $r->where('codigo_reserva', 'like', $trxQLike); });
+                $w->orWhereHas('reserva', function ($r) use ($trxQLike) {
+                    $r->where('codigo_reserva', 'like', $trxQLike)
+                      ->orWhereHas('user', fn ($u) => $u->where('nid', 'like', $trxQLike)->orWhere('name', 'like', $trxQLike));
+                });
             });
         };
     }
@@ -80,41 +88,102 @@
 
     $paginaFin = max(1, (int) (request('page_finanzas') ?? request('page') ?? 1));
 
+    // Modo: defecto (por validar → si no hay, últimas 10 aprobadas) · rango · todo.
+    // Una búsqueda sin fechas busca en todo el histórico.
+    // «Sin soporte de pago» (filtro en servidor, se combina con fechas y búsqueda). Sin fechas
+    // recorre todo el histórico.
+    $trxSinSop = request()->boolean('sin_soporte');
+    $trxModo = $trxVerTodo ? 'todo'
+        : (($trxReqDesde !== '' || $trxReqHasta !== '') ? 'rango' : (($trxQ !== '' || $trxSinSop) ? 'todo' : 'defecto'));
+    $trxModoTexto = '';
+    $trxCntSinSop = 0;
+    $trxSqlSinSop = "(soporte_pago IS NULL OR TRIM(soporte_pago) = '')";
+
+    // Orden por columna (en servidor, sobre todas las páginas). Por defecto: fecha, más reciente primero.
+    $trxT = 'rsv_transacciones_financieras';
+    $trxOrdenes = [
+        'ref'      => "$trxT.referencia_externa",
+        'reserva'  => "(SELECT r.codigo_reserva FROM rsv_reservas r WHERE r.id = $trxT.id_rsv_reservas)",
+        'asociado' => "(SELECT u.name FROM rsv_reservas r JOIN users u ON u.id = r.id_user WHERE r.id = $trxT.id_rsv_reservas)",
+        'cedula'   => "(SELECT u.nid FROM rsv_reservas r JOIN users u ON u.id = r.id_user WHERE r.id = $trxT.id_rsv_reservas)",
+        'pasarela' => "(SELECT p.nombre FROM rsv_pasarelas p WHERE p.id = $trxT.id_rsv_pasarela)",
+        'monto'    => "$trxT.monto",
+        'estado'   => "LOWER(TRIM(COALESCE($trxT.estado_pago, 'pendiente')))",
+        'fecha'    => "COALESCE($trxT.created_at, $trxT.updated_at)",
+        'soporte'  => "($trxT.soporte_pago IS NOT NULL AND TRIM($trxT.soporte_pago) <> '')",
+    ];
+    $trxOrden = array_key_exists((string) request('orden'), $trxOrdenes) ? (string) request('orden') : 'fecha';
+    $trxDir   = request('dir') === 'asc' ? 'asc' : (request('dir') === 'desc' ? 'desc' : ($trxOrden === 'fecha' || $trxOrden === 'monto' ? 'desc' : 'asc'));
+    $trxAplicarOrden = function ($q) use ($trxOrdenes, $trxOrden, $trxDir, $trxT) {
+        $expr = $trxOrdenes[$trxOrden];
+        // Vacíos al final, luego el criterio y, de desempate, el más reciente
+        return $q->orderByRaw("($expr) IS NULL")->orderByRaw("$expr $trxDir")->orderByDesc("$trxT.id");
+    };
+
+    // Fecha del pago: created_at; los migrados del sistema anterior no la tienen y su fecha real
+    // quedó en updated_at (estado_pago «0»).
+    $trxSqlFecha = 'COALESCE(created_at, updated_at)';
+    $trxSqlEstado = "LOWER(TRIM(COALESCE(estado_pago, 'pendiente')))";
+    $trxAprobados = "('aprobado','completado','pagado','ok')";
+    $trxCerrados  = "('aprobado','completado','pagado','ok','rechazado','cancelado','anulado','fallido','0')";
+
     if ($trxModelo) {
-        try {
-            $qTrx = $trxModelo::query()->with(['reserva.inmueble', 'reserva.user', 'pasarela']);
+        $trxBaseQuery = function (bool $eager) use ($trxModelo, $trxGlobal, $trxInmId, $trxModo, $trxDesde, $trxHasta, $trxQWhere, $trxQWhereSin, $trxSqlFecha) {
+            $q = $trxModelo::query();
+            // Las anuladas son lógicas (también deleted_at): se muestran para auditoría
+            if (in_array(\Illuminate\Database\Eloquent\SoftDeletes::class, class_uses_recursive($trxModelo))) {
+                $q->withTrashed();
+            }
+            if ($eager) { $q->with(['reserva.inmueble', 'reserva.user', 'reserva.status', 'reserva.transacciones', 'pasarela']); }
             if (!$trxGlobal && is_numeric($trxInmId)) {
-                $qTrx->whereHas('reserva', function ($qq) use ($trxInmId) {
-                    $qq->where('id_rsv_catalogo_inmueble', $trxInmId);
-                });
+                $q->whereHas('reserva', fn ($qq) => $qq->where('id_rsv_catalogo_inmueble', $trxInmId));
             }
-            if (!$trxVerTodo) {
-                $qTrx->whereBetween('created_at', [$trxDesde, $trxHasta]);
+            if ($trxModo === 'rango') {
+                $q->whereRaw("$trxSqlFecha BETWEEN ? AND ?", [$trxDesde, $trxHasta]);
             }
-            if ($trxQWhere) { $qTrx->where($trxQWhere); }
-            $listadoTransacciones = $qTrx->orderByDesc('created_at')
-                ->paginate(15, ['*'], 'page_finanzas', $paginaFin)
-                ->withQueryString();
-            $trxFuente = 'consulta propia (vista · ' . ($trxVerTodo ? 'histórico completo' : 'con fechas') . ($trxQ !== '' ? ' + búsqueda' : '') . ')';
-        } catch (\Throwable $e) {
-            $trxDbgErrores[] = 'consulta propia con fechas: ' . $e->getMessage();
+            if ($eager ? $trxQWhere : $trxQWhereSin) { $q->where($eager ? $trxQWhere : $trxQWhereSin); }
+            return $q;
+        };
+
+        foreach ([true, false] as $trxEager) {
             try {
-                $qTrx2 = $trxModelo::query();
-                if (!$trxGlobal && is_numeric($trxInmId)) {
-                    $qTrx2->whereHas('reserva', function ($qq) use ($trxInmId) {
-                        $qq->where('id_rsv_catalogo_inmueble', $trxInmId);
-                    });
+                $qTrx = $trxBaseQuery($trxEager);
+                // Conteo para el filtro «Sin soporte» (sobre el modo y la búsqueda actuales)
+                $trxCntSinSop = (clone $qTrx)->whereRaw($trxSqlSinSop)->count();
+                if ($trxSinSop) { $qTrx->whereRaw($trxSqlSinSop); }
+                $porPagina = 15;
+                if ($trxModo === 'defecto') {
+                    $qPend = (clone $qTrx)->whereRaw("$trxSqlEstado NOT IN $trxCerrados");
+                    if ((clone $qPend)->exists()) {
+                        $qTrx = $qPend;
+                        $trxModoTexto = 'Pendientes de validación';
+                    } else {
+                        $qTrx = $qTrx->whereRaw("$trxSqlEstado IN $trxAprobados");
+                        $porPagina = 10;
+                        $trxModoTexto = 'No hay pagos por validar · últimos 10 aprobados';
+                    }
+                } elseif ($trxModo === 'todo') {
+                    $trxModoTexto = $trxQ !== '' ? 'Búsqueda en todo el histórico' : 'Histórico completo';
+                } else {
+                    $trxModoTexto = $trxDesde->format('d/m/Y') . ' – ' . $trxHasta->format('d/m/Y');
                 }
-                if (!$trxVerTodo) {
-                    $qTrx2->whereBetween('created_at', [$trxDesde, $trxHasta]);
+                if ($trxSinSop) { $trxModoTexto .= ' · sin soporte de pago'; }
+                if ($porPagina === 10) {
+                    // «Últimos 10 aprobados»: se eligen por fecha y luego se ordenan como pida la tabla
+                    $idsUltimos = (clone $qTrx)->orderByRaw("$trxSqlFecha DESC")->orderByDesc('id')->limit(10)->pluck('id');
+                    $listadoTransacciones = $trxAplicarOrden($trxBaseQuery($trxEager)->whereIn("$trxT.id", $idsUltimos))->get();
+                    $trxResumen = null;
+                } else {
+                    $trxAplicarOrden($qTrx);
+                    $trxResumen = (clone $qTrx)->reorder()->toBase()
+                        ->selectRaw("$trxSqlEstado AS est, COUNT(*) AS n, SUM(monto) AS total")
+                        ->groupBy(\Illuminate\Support\Facades\DB::raw($trxSqlEstado))->get();
+                    $listadoTransacciones = $qTrx->paginate($porPagina, ['*'], 'page_finanzas', $paginaFin)->withQueryString();
                 }
-                if ($trxQWhereSin) { $qTrx2->where($trxQWhereSin); }
-                $listadoTransacciones = $qTrx2->orderByDesc('created_at')
-                    ->paginate(15, ['*'], 'page_finanzas', $paginaFin)
-                    ->withQueryString();
-                $trxFuente = 'consulta propia (sin eager)';
-            } catch (\Throwable $e2) {
-                $trxDbgErrores[] = 'reintento sin eager: ' . $e2->getMessage();
+                $trxFuente = 'consulta propia (' . $trxModo . ($trxEager ? '' : ', sin eager') . ')';
+                break;
+            } catch (\Throwable $e) {
+                $trxDbgErrores[] = 'consulta ' . ($trxEager ? 'con' : 'sin') . ' eager: ' . $e->getMessage();
                 $listadoTransacciones = null;
             }
         }
@@ -140,6 +209,9 @@
 
     $trxStore = $trxRuta(['rsv.transacciones-financieras.store', 'rsv.transacciones.store', 'rsv.transaccion-financiera.store', 'rsv.transaccionesfinancieras.store']);
     $trxBase  = $trxRuta(['rsv.transacciones-financieras.index', 'rsv.transacciones.index', 'rsv.transaccion-financiera.index', 'rsv.transaccionesfinancieras.index']);
+    // «Verificar» (aprobar + confirmar reserva / rechazar soporte): solo quien valida pagos
+    $trxPuedeVerificar = \Illuminate\Support\Facades\Route::has('rsv.transacciones.verificar')
+        && \App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::PAGOS_VALIDAR);
 
     try { $trxPasarelas = $pasarelas ?? \App\Models\Rsv\Pasarela::orderBy('nombre')->get(); }
     catch (\Throwable $e) { $trxPasarelas = collect(); }
@@ -183,33 +255,38 @@
         return ['ok' => true, 'url' => $raw, 'tipo' => 'file'];
     };
 
+    // Estado «0» = pago migrado del sistema anterior (no está por validar)
     $trxClasificarGrupo = function ($estRaw): string {
         $s = mb_strtolower(trim((string) $estRaw));
+        if ($s === '0') return 'anterior';
         if (in_array($s, ['aprobado', 'completado', 'pagado', 'ok'], true)) return 'aprobado';
         if (in_array($s, ['rechazado', 'cancelado', 'anulado', 'fallido'], true)) return 'anulado';
         return 'pendiente';
     };
+    $trxNombreEstado = fn ($estRaw) => mb_strtolower(trim((string) $estRaw)) === '0' ? 'Sistema anterior' : (string) $estRaw;
 
     $trxDbgSoporte = 0;
     $trxDbgEstados = [];
-    $trxGruposCnt  = ['all' => $listadoTransacciones->count(), 'aprobado' => 0, 'pendiente' => 0, 'anulado' => 0];
+    $trxGruposCnt  = ['all' => 0, 'aprobado' => 0, 'pendiente' => 0, 'anulado' => 0, 'anterior' => 0];
     $trxSumAprob   = 0.0;
     $trxSumPend    = 0.0;
     $trxSumAnul    = 0.0;
 
+    // Contadores y sumas sobre TODO el resultado (no solo la página visible)
+    $trxFilasResumen = isset($trxResumen) && $trxResumen !== null
+        ? $trxResumen->map(fn ($r) => ['est' => $r->est, 'n' => (int) $r->n, 'total' => (float) $r->total])
+        : collect($listadoTransacciones)->map(fn ($t) => ['est' => mb_strtolower((string) ($t->estado_pago ?? 'pendiente')), 'n' => 1, 'total' => (float) ($t->monto ?? 0)]);
+    foreach ($trxFilasResumen as $fr) {
+        $grp = $trxClasificarGrupo($fr['est']);
+        $trxGruposCnt[$grp] += $fr['n'];
+        $trxGruposCnt['all'] += $fr['n'];
+        $trxDbgEstados[$fr['est']] = ($trxDbgEstados[$fr['est']] ?? 0) + $fr['n'];
+        if ($grp === 'aprobado') $trxSumAprob += $fr['total'];
+        elseif ($grp === 'pendiente') $trxSumPend += $fr['total'];
+        elseif ($grp === 'anulado') $trxSumAnul += $fr['total'];
+    }
     foreach ($listadoTransacciones as $trxDbgItem) {
-        $sopCheck = $trxInfoSoporte($trxDbgItem);
-        if ($sopCheck['ok']) { $trxDbgSoporte++; }
-
-        $trxDbgClave = mb_strtolower((string) ($trxDbgItem->estado_pago ?? 'pendiente'));
-        $trxDbgEstados[$trxDbgClave] = ($trxDbgEstados[$trxDbgClave] ?? 0) + 1;
-
-        $grp = $trxClasificarGrupo($trxDbgClave);
-        $trxGruposCnt[$grp] = ($trxGruposCnt[$grp] ?? 0) + 1;
-        $mto = (float) ($trxDbgItem->monto ?? 0);
-        if ($grp === 'aprobado') $trxSumAprob += $mto;
-        elseif ($grp === 'pendiente') $trxSumPend += $mto;
-        else $trxSumAnul += $mto;
+        if ($trxInfoSoporte($trxDbgItem)['ok']) { $trxDbgSoporte++; }
     }
 
     $trxSoftDeletes = false;
@@ -319,6 +396,15 @@
             .reservas-soft-modal .modal-header { border-bottom: 1px solid #f1f5f9; padding: 9px 14px; }
             .reservas-soft-modal .modal-footer { border-top: 1px solid #f1f5f9; padding: 9px 14px; }
             .reservas-soft-modal .ps-err-msg { font-size: 7.5px; color: #b91c1c; font-weight: 600; }
+            /* Modal «Verificar pago» */
+            .trx-verif-tabla { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+            .trx-verif-tabla th { width: 110px; padding: 4px 8px 4px 0; font-size: 7.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #94a3b8; vertical-align: top; }
+            .trx-verif-tabla td { padding: 4px 0; color: #334155; border-bottom: 1px solid #f1f5f9; overflow-wrap: anywhere; }
+            @media (max-width: 575.98px) {
+                .trx-verif-tabla th { width: 82px; }
+                .reservas-soft-modal .modal-footer .js-trx-accion { flex: 1 1 100%; }
+            }
+            .btn-mini.trx-btn-verificar { background: #ecfdf3; color: #15803d; border-color: #bbf7d0; font-weight: 700; }
             /* Lectura automática del comprobante (OCR) */
             .trx-ocr-badge { display:inline-flex; align-items:center; gap:3px; font-size:7.5px; font-weight:700; padding:1px 6px; border-radius:10px; cursor:help; white-space:nowrap; }
             .trx-ocr-badge.is-ok { background:#f0fdf4; color:#15803d; border:1px solid #bbf7d0; }
@@ -331,6 +417,11 @@
             @keyframes destelloFila { 0%,100% { background-color: transparent; } 35% { background-color: rgba(16,185,129,.18); } }
             .reservas-soft tr.fila-nueva > td { animation: destelloFila 1.5s ease; }
             .reservas-soft tr.trx-anulada > td { opacity: .55; }
+            .reservas-soft th.trx-th-orden { cursor: pointer; user-select: none; white-space: nowrap; }
+            .reservas-soft th.trx-th-orden:hover { color: var(--accent); }
+            .reservas-soft th.trx-th-orden i { font-size: 7px; opacity: .45; }
+            .reservas-soft th.trx-th-orden.activo { color: var(--accent); }
+            .reservas-soft th.trx-th-orden.activo i { opacity: 1; }
             .reservas-soft tr.trx-anulada .trx-monto-val { text-decoration: line-through; }
 
             @keyframes trxSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
@@ -391,10 +482,13 @@
             </div>
 
             <div class="d-flex align-items-center flex-wrap" style="gap: 6px;">
-                <span class="count-badge" title="Rango de fechas activo">
-                    <i class="bi bi-calendar3 text-success"></i>
-                    {{ $trxVerTodo ? 'Histórico completo' : ($trxDesde->format('d/m/Y') . ' – ' . $trxHasta->format('d/m/Y')) }}
+                <span class="count-badge" title="Qué se está mostrando" style="{{ $trxModo === 'defecto' ? 'background:#fffbeb; border-color:#fde68a; color:#92400e;' : '' }}">
+                    <i class="bi {{ $trxModo === 'defecto' ? 'bi-hourglass-split' : 'bi-calendar3' }} text-success"></i>
+                    {{ $trxModoTexto }}
                 </span>
+                <button type="button" id="trxPorValidar" class="btn-mini {{ $trxModo === 'defecto' ? 'border-success text-success' : '' }}" title="Pagos pendientes de validación (vista por defecto)">
+                    <i class="bi bi-hourglass-split"></i> Por validar
+                </button>
                 <input type="date" id="trxFechaDesde" class="xls-fecha" value="{{ $trxDesde->format('Y-m-d') }}" title="Desde" autocomplete="off">
                 <input type="date" id="trxFechaHasta" class="xls-fecha" value="{{ $trxHasta->format('Y-m-d') }}" title="Hasta" autocomplete="off">
                 <button type="button" id="trxAplicarFechas" class="btn-mini" title="Aplicar rango de fechas">
@@ -435,10 +529,18 @@
                 <button type="button" class="trx-filter-chip" data-grp="anulado">
                     <span class="st-dot" style="background:#b91c1c;"></span>Anulados/Rech. <span class="trx-chip-cnt">{{ $trxGruposCnt['anulado'] }}</span>
                 </button>
+                <button type="button" class="trx-filter-chip" data-grp="anterior" title="Pagos migrados del sistema anterior (sin validación en este sistema)">
+                    <span class="st-dot" style="background:#64748b;"></span>Sistema anterior <span class="trx-chip-cnt">{{ $trxGruposCnt['anterior'] }}</span>
+                </button>
+                {{-- Filtro en servidor (todas las páginas): pagos sin comprobante adjunto --}}
+                <button type="button" id="trxSinSoporte" class="trx-filter-chip {{ $trxSinSop ? 'active' : '' }}" data-sin-soporte="{{ $trxSinSop ? '1' : '0' }}"
+                        title="{{ $trxSinSop ? 'Quitar el filtro' : 'Ver solo los pagos sin comprobante adjunto' }}" style="{{ $trxSinSop ? '' : 'border-style:dashed;' }}">
+                    <i class="bi bi-file-earmark-x" style="font-size:8px;"></i> Sin soporte de pago <span class="trx-chip-cnt">{{ $trxCntSinSop }}</span>
+                </button>
             </div>
 
             <div class="d-flex align-items-center gap-2">
-                <input type="text" id="trxSearch" class="xls-search" placeholder="Buscar ref, #reserva, canal, monto…" value="{{ $trxQ }}" autocomplete="off" enterkeyhint="search">
+                <input type="text" id="trxSearch" class="xls-search" placeholder="Buscar cédula, asociado, ref, #reserva, pasarela, monto…" value="{{ $trxQ }}" autocomplete="off" enterkeyhint="search">
             </div>
         </div>
 
@@ -447,14 +549,24 @@
             <table class="table table-sm table-hover align-middle mb-0" style="min-width: 880px;">
                 <thead>
                     <tr>
+                        @php
+                            // Encabezado ordenable: clic alterna asc/desc (lo resuelve el servidor)
+                            $thOrden = function (string $campo, string $titulo, string $clase = '') use ($trxOrden, $trxDir) {
+                                $activo = $trxOrden === $campo;
+                                $icono  = $activo ? ($trxDir === 'asc' ? 'bi-caret-up-fill' : 'bi-caret-down-fill') : 'bi-chevron-expand';
+                                return '<th class="trx-th-orden ' . $clase . ($activo ? ' activo' : '') . '" data-orden="' . $campo . '" data-dir="' . ($activo ? $trxDir : '') . '" title="Ordenar por ' . e(mb_strtolower($titulo)) . '">'
+                                    . e($titulo) . ' <i class="bi ' . $icono . '"></i></th>';
+                            };
+                        @endphp
                         <th class="text-center" style="width: 30px;">#</th>
-                        <th>Referencia / ID</th>
-                        <th>Reserva e Inmueble</th>
-                        <th>Pasarela / Método</th>
-                        <th class="text-end">Monto</th>
-                        <th>Estado</th>
-                        <th>Fecha</th>
-                        <th class="text-center">Soporte Cargado</th>
+                        {!! $thOrden('ref', 'Referencia / ID') !!}
+                        {!! $thOrden('reserva', 'Reserva e Inmueble') !!}
+                        {!! $thOrden('asociado', 'Asociado / Cédula') !!}
+                        {!! $thOrden('pasarela', 'Pasarela / Método') !!}
+                        {!! $thOrden('monto', 'Monto', 'text-end') !!}
+                        {!! $thOrden('estado', 'Estado') !!}
+                        {!! $thOrden('fecha', 'Fecha') !!}
+                        {!! $thOrden('soporte', 'Soporte Cargado', 'text-center') !!}
                         <th class="text-end" style="width: 140px;">Acciones</th>
                     </tr>
                 </thead>
@@ -470,14 +582,17 @@
                             $colorEst = match($grpEst) {
                                 'aprobado' => '#15803d',
                                 'anulado'  => '#b91c1c',
+                                'anterior' => '#64748b',
                                 default    => '#b45309',
                             };
+                            $fechaTrx = $trx->created_at ?? $trx->updated_at;
 
                             $sopInfo    = $trxInfoSoporte($trx);
                             $conSoporte = $sopInfo['ok'];
                             $codRes     = $trx->reserva->codigo_reserva ?? $trx->id_rsv_reservas ?? 'S/R';
                             $nomInm     = data_get($trx, 'reserva.inmueble.name') ?? '';
                             $nomUser    = data_get($trx, 'reserva.user.name') ?? '';
+                            $cedUser    = data_get($trx, 'reserva.user.nid') ?? '';
                             $pasNombre  = $trx->pasarela->nombre ?? $trx->pasarela->name ?? 'Pasarela Directa';
 
                             $trxBuscar = mb_strtolower(trim(
@@ -486,6 +601,7 @@
                                 $codRes . ' ' .
                                 $nomInm . ' ' .
                                 $nomUser . ' ' .
+                                $cedUser . ' ' .
                                 $pasNombre . ' ' .
                                 ($trx->metodo_pago ?? '') . ' ' .
                                 $estadoRaw . ' ' .
@@ -504,11 +620,13 @@
                             </td>
                             <td>
                                 <span class="strong" style="color: var(--accent);">#{{ $codRes }}</span>
-                                @if($nomInm || $nomUser)
-                                    <div class="sub text-truncate" style="max-width: 195px;" title="{{ $nomInm }} {{ $nomUser ? '· ' . $nomUser : '' }}">
-                                        {{ $nomInm ?: $nomUser }}
-                                    </div>
+                                @if($nomInm)
+                                    <div class="sub text-truncate" style="max-width: 160px;" title="{{ $nomInm }}">{{ $nomInm }}</div>
                                 @endif
+                            </td>
+                            <td>
+                                <span class="text-truncate d-inline-block" style="max-width: 170px;" title="{{ $nomUser }}">{{ $nomUser ?: '—' }}</span>
+                                @if($cedUser)<div class="sub">CC {{ $cedUser }}</div>@endif
                             </td>
                             <td>
                                 <i class="bi {{ $trx->pasarela->icono ?? 'bi-shield-check' }} me-1" style="font-size: 8.5px; color: {{ $trx->pasarela->color ?? '#3d7a5c' }};"></i>{{ $pasNombre }}
@@ -519,10 +637,10 @@
                                 <span class="sub" style="display: inline;">{{ $trx->moneda ?? 'COP' }}</span>
                             </td>
                             <td class="strong">
-                                <span class="st-dot" style="background: {{ $colorEst }};"></span>{{ strtoupper($estadoRaw) }}
+                                <span class="st-dot" style="background: {{ $colorEst }};"></span>{{ mb_strtoupper($trxNombreEstado($estadoRaw)) }}
                             </td>
                             <td class="sub num">
-                                {{ $trx->created_at ? $trx->created_at->format('d/m/Y H:i') : '—' }}
+                                {{ $fechaTrx ? $fechaTrx->format('d/m/Y' . ($trx->created_at ? ' H:i' : '')) : '—' }}
                             </td>
 
                             {{-- SOLO MUESTRA EL BOTÓN DE LO QUE REALMENTE SE CARGÓ (PDF O IMAGEN) --}}
@@ -589,30 +707,52 @@
                                         data-inmueble="{{ $nomInm }}"
                                         data-pasarela="{{ $pasNombre }}"
                                         data-metodo="{{ $trx->metodo_pago ?? 'N/A' }}"
+                                        data-asociado="{{ $nomUser }}"
+                                        data-cedula="{{ $cedUser }}"
                                         data-monto="{{ number_format((float) ($trx->monto ?? 0), 2) }}"
                                         data-moneda="{{ $trx->moneda ?? 'COP' }}"
                                         data-estado="{{ strtoupper($estadoRaw) }}"
-                                        data-fecha="{{ $trx->created_at ? $trx->created_at->format('d/m/Y H:i:s') : 'N/A' }}"
+                                        data-fecha="{{ ($trx->created_at ?? $trx->updated_at) ? ($trx->created_at ?? $trx->updated_at)->format('d/m/Y H:i:s') : 'N/A' }}"
                                         data-soporte="{{ $conSoporte ? 1 : 0 }}"
                                         data-soporte-tipo="{{ $sopInfo['tipo'] }}"
                                         data-soporte-url="{{ $sopInfo['url'] ?: '#' }}">Ver</button>
+                                @if($trxPuedeVerificar && $grpEst === 'pendiente' && $trx->reserva)
+                                    <button type="button" class="btn-mini trx-btn-verificar" data-bs-toggle="modal" data-bs-target="#trxVerifModal-{{ $trx->id }}"
+                                            title="Revisar el soporte y confirmar la reserva o rechazar el soporte">
+                                        <i class="bi bi-patch-check"></i> Verificar
+                                    </button>
+                                @endif
                                 @if($trxBase)
                                     <button type="button" class="btn-mini" data-bs-toggle="modal" data-bs-target="#trxEditModal-{{ $trx->id }}">Editar</button>
-                                    <button type="button" class="btn-mini text-danger" data-bs-toggle="modal" data-bs-target="#trxDelModal-{{ $trx->id }}">Eliminar</button>
+                                    @if($grpEst === 'aprobado')
+                                        {{-- Un pago aprobado no se elimina: se anula la aprobación con observación --}}
+                                        @if($trxPuedeVerificar)
+                                            <button type="button" class="btn-mini text-danger" data-bs-toggle="modal" data-bs-target="#trxAnulAprobModal-{{ $trx->id }}"
+                                                    title="Devuelve el pago a Pendiente de validación (observación obligatoria)">Anular aprobación</button>
+                                        @endif
+                                    @elseif($grpEst !== 'anulado')
+                                        <button type="button" class="btn-mini text-danger" data-bs-toggle="modal" data-bs-target="#trxDelModal-{{ $trx->id }}">Anular</button>
+                                    @endif
                                 @endif
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="text-center py-4" style="font-size: 8.5px; color: #94a3b8;">
+                            <td colspan="10" class="text-center py-4" style="font-size: 8.5px; color: #94a3b8;">
                                 <i class="bi bi-inbox d-block mb-1" style="font-size: 18px;"></i>
-                                {{ $trxQ !== '' ? 'Ninguna transacción coincide con «' . $trxQ . '» en el rango seleccionado.' : 'No hay transacciones en el rango de fechas seleccionado. Puedes pulsar "Todo" para ver el histórico completo.' }}
+                                @if($trxQ !== '')
+                                    Ninguna transacción coincide con «{{ $trxQ }}».
+                                @elseif($trxModo === 'defecto')
+                                    No hay pagos por validar ni pagos aprobados todavía. Pulsa "Todo" para ver el histórico completo.
+                                @else
+                                    No hay transacciones en el rango de fechas seleccionado. Puedes pulsar "Todo" para ver el histórico completo.
+                                @endif
                             </td>
                         </tr>
                     @endforelse
 
                     <tr class="trx-sin-res" style="display:none;">
-                        <td colspan="9" class="text-center py-4" style="font-size: 8.5px; color: #94a3b8;">
+                        <td colspan="10" class="text-center py-4" style="font-size: 8.5px; color: #94a3b8;">
                             <i class="bi bi-search me-1"></i> Ninguna transacción coincide con el filtro activo.
                         </td>
                     </tr>
@@ -726,7 +866,166 @@
         @endif
 
         {{-- MODALES EDITAR Y ANULAR POR FILA --}}
+        @php
+            // Teléfonos para el modal «Verificar»: la cuenta casi nunca lo tiene; se completa con la
+            // ficha del tercero (MaeTerceros, cod_ter = cédula). Una sola consulta para la página.
+            $trxTelTerceros = collect();
+            if ($trxPuedeVerificar) {
+                try {
+                    $nidsPag = collect($listadoTransacciones instanceof \Illuminate\Contracts\Pagination\Paginator ? $listadoTransacciones->items() : $listadoTransacciones)
+                        ->map(fn ($t) => data_get($t, 'reserva.user.nid'))->filter()->unique()->values();
+                    if ($nidsPag->isNotEmpty()) {
+                        $trxTelTerceros = \Illuminate\Support\Facades\DB::table('MaeTerceros')
+                            ->whereIn('cod_ter', $nidsPag)->get(['cod_ter', 'cel', 'tel', 'tel1', 'tel2'])
+                            ->keyBy(fn ($r) => (string) $r->cod_ter);
+                    }
+                } catch (\Throwable $e) { $trxTelTerceros = collect(); }
+            }
+        @endphp
         @foreach($listadoTransacciones as $trx)
+            @php
+                $vRes = $trx->reserva;
+                $vMostrar = $trxPuedeVerificar && $vRes && $trxClasificarGrupo($trx->estado_pago ?? 'Pendiente') === 'pendiente';
+            @endphp
+            @if($vMostrar)
+                @php
+                    $vSop      = $trxInfoSoporte($trx);
+                    $vEstRes   = (string) optional($vRes->status)->name;
+                    $vPend     = str_contains(mb_strtolower($vEstRes), 'pendien');
+                    $vCerrada  = \App\Models\Rsv\Status::liberaFechas($vRes);
+                    $vUser     = $vRes->user;
+                    $vTotal    = (float) ($vRes->monto_total ?? 0);
+                    // Lo ya aprobado de la reserva + este pago: avisa si no alcanza el valor total
+                    $vAprob    = (float) $vRes->transacciones
+                        ->filter(fn ($t) => $t->id !== $trx->id && $trxClasificarGrupo($t->estado_pago) === 'aprobado')
+                        ->sum('monto');
+                    $vConEste  = $vAprob + (float) $trx->monto;
+                    $vFmtF     = fn ($f) => $f ? \Illuminate\Support\Carbon::parse($f)->format('d/m/Y') : '—';
+                    $vAlertas  = is_array($trx->lectura_comprobante) ? $trx->alertasLectura() : [];
+                    // «Pedir revisión» solo una vez por reserva: si ya se pidió, se muestra cuándo y hasta cuándo
+                    $vRevision = \App\Http\Controllers\Rsv\TransaccionFinancieraController::revisionSolicitada((int) $vRes->id);
+                    $vRevPlazo = null;
+                    if ($vRevision && preg_match('#plazo hasta el (\d{2}/\d{2}/\d{4})#', (string) $vRevision->comentario, $mPl)) {
+                        $vRevPlazo = \Illuminate\Support\Carbon::createFromFormat('d/m/Y', $mPl[1])->endOfDay();
+                    }
+                @endphp
+                <div class="modal fade reservas-soft-modal" id="trxVerifModal-{{ $trx->id }}" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header d-flex justify-content-between align-items-center">
+                                <h6 class="modal-title mb-0 fw-bold" style="font-size: 0.92rem;">
+                                    <i class="bi bi-patch-check me-1" style="color: var(--accent);"></i> Verificar pago · Reserva #{{ $vRes->codigo_reserva ?? $vRes->id }}
+                                </h6>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" style="font-size: 9px;"></button>
+                            </div>
+                            <form action="{{ route('rsv.transacciones.verificar', $trx->id) }}" method="POST" class="js-ajax-trx js-trx-verificar" data-trx-id="{{ $trx->id }}">
+                                @csrf
+                                <input type="hidden" name="accion" value="confirmar">
+                                <div class="modal-body p-3">
+                                    <div class="st-warn mb-2 d-none ps-err-general"></div>
+                                    <p class="mb-2" style="font-size: 9px;">Si el soporte coincide con el registro del pago, presiona <b>Confirmar reserva</b>.</p>
+
+                                    <table class="trx-verif-tabla mb-2">
+                                        <tr><th>Inmueble</th><td>{{ optional($vRes->inmueble)->name ?? '—' }}</td></tr>
+                                        <tr><th>Asociado</th><td>{{ $vUser->name ?? '—' }} @if($vUser && $vUser->nid)<span class="sub d-inline">· CC {{ $vUser->nid }}</span>@endif</td></tr>
+                                        @php
+                                            $vTer  = $vUser ? $trxTelTerceros->get((string) $vUser->nid) : null;
+                                            $vTels = collect([$vUser->telefono ?? null, $vTer->cel ?? null, $vTer->tel ?? null, $vTer->tel1 ?? null, $vTer->tel2 ?? null])
+                                                ->map(fn ($t) => trim((string) $t))->filter(fn ($t) => $t !== '' && $t !== '0')->unique()->values();
+                                        @endphp
+                                        <tr><th>Teléfono</th><td>
+                                            @forelse($vTels as $tel)
+                                                <a href="tel:{{ preg_replace('/[^\d+]/', '', $tel) }}" class="me-2" style="color: #334155; font-weight: 600;"><i class="bi bi-telephone me-1"></i>{{ $tel }}</a>
+                                            @empty
+                                                <span class="sub d-inline">Sin teléfono registrado</span>
+                                            @endforelse
+                                        </td></tr>
+                                        <tr><th>Correo</th><td>{{ $vUser->email ?? '—' }}</td></tr>
+                                        <tr><th>Solicitud</th><td>{{ $vFmtF($vRes->created_at) }}</td></tr>
+                                        <tr><th>Estadía</th><td>{{ $vFmtF($vRes->fecha_inicio) }} al {{ $vFmtF($vRes->fecha_fin) }}</td></tr>
+                                        <tr><th>Estado reserva</th><td><b>{{ $vEstRes ?: '—' }}</b></td></tr>
+                                        <tr><th>Este pago</th><td><b>${{ number_format((float) $trx->monto, 0, ',', '.') }}</b> {{ $trx->moneda ?? 'COP' }}
+                                            @if($trx->referencia_externa)<span class="sub d-inline">· Ref {{ $trx->referencia_externa }}</span>@endif</td></tr>
+                                        @php
+                                            $vFechaReg = $trx->created_at ?? $trx->updated_at;
+                                            $vFechaCmp = data_get($trx->lectura_comprobante, 'fecha');
+                                        @endphp
+                                        <tr><th>Fecha del pago</th><td>
+                                            @if($vFechaCmp)
+                                                <b>{{ \Illuminate\Support\Carbon::parse($vFechaCmp)->format('d/m/Y') }}</b> <span class="sub d-inline">· según el comprobante</span><br>
+                                            @endif
+                                            {{ $vFechaReg ? $vFechaReg->format('d/m/Y' . ($trx->created_at ? ' H:i' : '')) : '—' }}
+                                            <span class="sub d-inline">· soporte cargado en el sistema</span>
+                                        </td></tr>
+                                        <tr><th>Valor reserva</th><td>${{ number_format($vTotal, 0, ',', '.') }}
+                                            <span class="sub d-inline">· aprobado con este pago: ${{ number_format($vConEste, 0, ',', '.') }}</span></td></tr>
+                                        <tr><th>Soporte</th><td>
+                                            @if($vSop['ok'])
+                                                <button type="button" class="btn-mini js-trx-preview-soporte" data-url="{{ $vSop['url'] }}" data-tipo="{{ $vSop['tipo'] ?: 'auto' }}"
+                                                        data-titulo="Soporte · TX #{{ $trx->id }} · Reserva #{{ $vRes->codigo_reserva }}">
+                                                    <i class="bi bi-paperclip"></i> Ver soporte
+                                                </button>
+                                            @else
+                                                <span class="text-danger fw-bold">Sin soporte cargado</span>
+                                            @endif
+                                        </td></tr>
+                                    </table>
+
+                                    @if($vTotal > 0 && $vConEste + 0.5 < $vTotal)
+                                        <div class="trx-ocr-box is-warn mb-2"><i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                            Con este pago se cubren ${{ number_format($vConEste, 0, ',', '.') }} de ${{ number_format($vTotal, 0, ',', '.') }}. Verifica antes de confirmar.</div>
+                                    @endif
+                                    @foreach($vAlertas as $al)
+                                        <div class="trx-ocr-box is-warn mb-1"><i class="bi bi-magic me-1"></i>Comprobante: {{ $al }}</div>
+                                    @endforeach
+                                    @if($vRevision)
+                                        <div class="trx-ocr-box {{ $vRevPlazo && $vRevPlazo->isPast() ? 'is-warn' : '' }} mb-2"><i class="bi bi-envelope-exclamation me-1"></i>
+                                            Ya se pidió revisar el comprobante el <b>{{ optional($vRevision->created_at)->format('d/m/Y') }}</b>
+                                            @if($vRevPlazo) con plazo hasta el <b>{{ $vRevPlazo->format('d/m/Y') }}</b>{{ $vRevPlazo->isPast() ? ' (vencido)' : '' }}@endif.
+                                            Solo se permite una vez: ahora confirma o rechaza.</div>
+                                    @endif
+                                    @if($vCerrada)
+                                        <div class="trx-ocr-box is-warn mb-2"><i class="bi bi-lock-fill me-1"></i>
+                                            La reserva está <b>{{ $vEstRes }}</b>: no se puede confirmar desde aquí (comunícate con un administrador). Puedes rechazar el soporte.</div>
+                                    @elseif(!$vPend)
+                                        <div class="trx-ocr-box mb-2"><i class="bi bi-info-circle me-1"></i>
+                                            La reserva ya está <b>{{ $vEstRes }}</b>: al confirmar solo se aprueba este pago.</div>
+                                    @endif
+
+                                    <label class="form-label">Observación <span class="text-danger">*</span>
+                                        <span class="sub d-inline">(queda en el historial; si rechazas o pides revisión, es lo que lee el asociado)</span></label>
+                                    <textarea class="form-control form-control-sm" name="observacion" rows="2" maxlength="500" required
+                                              placeholder="Ej.: Soporte verificado contra el extracto del banco."></textarea>
+                                    <div class="ps-err-msg" data-error-for="observacion"></div>
+
+                                    <div class="form-check mt-2">
+                                        <input class="form-check-input" type="checkbox" name="notificar" value="1" id="trxVerifNotif-{{ $trx->id }}" checked>
+                                        <label class="form-check-label" for="trxVerifNotif-{{ $trx->id }}" style="font-size: 9.5px;">
+                                            Notificar al asociado por correo electrónico
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="modal-footer d-flex justify-content-between flex-wrap gap-2">
+                                    <button type="submit" class="btn btn-sm py-1 px-2 js-trx-accion" data-accion="rechazar"
+                                            style="font-size: 10.5px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700;">
+                                        <i class="bi bi-x-circle"></i> Rechazar soporte
+                                    </button>
+                                    <button type="submit" class="btn btn-sm py-1 px-2 js-trx-accion" data-accion="revision"
+                                            style="font-size: 10.5px; background: #fffbeb; color: #b45309; border: 1px solid #fcd34d; font-weight: 700;"
+                                            title="{{ $vRevision ? 'Ya se pidió una vez para esta reserva' : 'Correo al asociado para que revise el comprobante · 3 días hábiles más · una sola vez' }}"
+                                            @disabled($vRevision || $vCerrada)>
+                                        <i class="bi bi-envelope-exclamation"></i> Pedir revisión (+3 días)
+                                    </button>
+                                    <button type="submit" class="btn btn-sm py-1 px-2 js-trx-accion" data-accion="confirmar"
+                                            style="font-size: 10.5px; background: #3d7a5c; color: #fff; font-weight: 700;" @disabled($vCerrada)>
+                                        <i class="bi bi-check2-circle"></i> {{ $vPend ? 'Confirmar reserva' : 'Aprobar pago' }}
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            @endif
             @if($trxBase)
             <div class="modal fade reservas-soft-modal" id="trxEditModal-{{ $trx->id }}" tabindex="-1" aria-hidden="true">
                 <div class="modal-dialog modal-dialog-centered modal-sm">
@@ -792,14 +1091,17 @@
                                     </div>
                                     <div class="col-6">
                                         <label class="form-label">Estado</label>
-                                        <select class="form-select form-select-sm" name="estado_pago">
+                                        @php $eAprob = $trxClasificarGrupo($trx->estado_pago ?? 'Pendiente') === 'aprobado'; @endphp
+                                        {{-- Aprobado: el estado no se cambia aquí (no viaja: disabled) → «Anular aprobación» --}}
+                                        <select class="form-select form-select-sm" name="estado_pago" @disabled($eAprob)>
                                             @foreach($trxEstados as $est)
                                                 <option value="{{ $est }}" {{ strtolower($est) === strtolower((string) ($trx->estado_pago ?? 'Pendiente')) ? 'selected' : '' }}>{{ strtoupper($est) }}</option>
                                             @endforeach
                                         </select>
+                                        @if($eAprob)<div class="sub">Para cambiarlo usa «Anular aprobación»</div>@endif
                                         <div class="ps-err-msg" data-error-for="estado_pago"></div>
                                     </div>
-                                    @if(strtolower((string) ($trx->estado_pago ?? '')) !== 'rechazado')
+                                    @if(strtolower((string) ($trx->estado_pago ?? '')) !== 'rechazado' && !$eAprob)
                                         <div class="col-12">
                                             <label class="form-label">Motivo del rechazo <span class="sub">(solo si lo marcas RECHAZADO · se envía al asociado por correo)</span></label>
                                             <textarea class="form-control form-control-sm" name="motivo_rechazo" rows="2" maxlength="500"
@@ -848,9 +1150,13 @@
                                     <i class="bi bi-slash-circle"></i> Anulada
                                 </button>
                             @else
-                                <form action="{{ $trxBase }}/{{ $trx->id }}" method="POST" class="js-ajax-trx" data-trx-id="{{ $trx->id }}">
+                                <form action="{{ $trxBase }}/{{ $trx->id }}" method="POST" class="js-ajax-trx text-start" data-trx-id="{{ $trx->id }}">
                                     @csrf
                                     @method('DELETE')
+                                    <label class="form-label">Observación <span class="text-danger">*</span></label>
+                                    <textarea class="form-control form-control-sm mb-1" name="observacion" rows="2" maxlength="500" required
+                                              placeholder="Ej.: pago duplicado / registrado por error"></textarea>
+                                    <div class="ps-err-msg mb-2" data-error-for="observacion"></div>
                                     <button type="submit" class="btn btn-sm py-1 px-2 w-100" style="font-size: 10.5px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700;">
                                         <i class="bi bi-slash-circle"></i> Confirmar anulación
                                     </button>
@@ -863,6 +1169,47 @@
                     </div>
                 </div>
             </div>
+            @endif
+
+            {{-- ANULAR APROBACIÓN: el pago aprobado no se elimina; vuelve a Pendiente con observación --}}
+            @if($trxPuedeVerificar && $trxClasificarGrupo($trx->estado_pago ?? 'Pendiente') === 'aprobado')
+                @php $aEstRes = (string) data_get($trx, 'reserva.status.name'); @endphp
+                <div class="modal fade reservas-soft-modal" id="trxAnulAprobModal-{{ $trx->id }}" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered modal-sm">
+                        <div class="modal-content">
+                            <form action="{{ route('rsv.transacciones.anular-aprobacion', $trx->id) }}" method="POST" class="js-ajax-trx" data-trx-id="{{ $trx->id }}">
+                                @csrf
+                                <div class="modal-body p-3">
+                                    <div class="text-center">
+                                        <i class="bi bi-arrow-counterclockwise text-danger" style="font-size: 1.3rem;"></i>
+                                        <h6 class="fw-bold mt-2 mb-1" style="font-size: 0.9rem;">Anular aprobación del pago</h6>
+                                        <p class="mb-2" style="font-size: 8.5px; color: #64748b;">
+                                            El pago <b style="color: #334155;">#{{ $trx->referencia_externa ?: $trx->id }}</b> por
+                                            <b style="color: #334155;">${{ number_format((float) ($trx->monto ?? 0), 0, ',', '.') }}</b>
+                                            de la reserva <b style="color: #334155;">#{{ data_get($trx, 'reserva.codigo_reserva', $trx->id_rsv_reservas) }}</b>
+                                            vuelve a <b>PENDIENTE</b> de validación. No se elimina.
+                                        </p>
+                                    </div>
+                                    @if(str_contains(mb_strtolower($aEstRes), 'confirm'))
+                                        <div class="trx-ocr-box is-warn mb-2"><i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                            La reserva está <b>Confirmada</b> y seguirá así. Si ya no corresponde, cámbiala en Reservas.</div>
+                                    @endif
+                                    <div class="st-warn mb-2 d-none ps-err-general"></div>
+                                    <label class="form-label">Observación <span class="text-danger">*</span> <span class="sub d-inline">(queda en el historial de la reserva)</span></label>
+                                    <textarea class="form-control form-control-sm" name="observacion" rows="3" maxlength="500" required
+                                              placeholder="Ej.: se aprobó por error; el valor del comprobante no coincide."></textarea>
+                                    <div class="ps-err-msg" data-error-for="observacion"></div>
+                                </div>
+                                <div class="modal-footer d-flex justify-content-between flex-wrap gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" style="font-size: 10.5px;" data-bs-dismiss="modal">Cancelar</button>
+                                    <button type="submit" class="btn btn-sm py-1 px-2" style="font-size: 10.5px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700;">
+                                        <i class="bi bi-arrow-counterclockwise"></i> Anular aprobación
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
             @endif
         @endforeach
 
@@ -930,7 +1277,12 @@
     var TRX_FRAG_URL  = '{!! $trxFragmentoUrl ?? "" !!}';
     var PAGINA_ACTUAL = 1;
     var TRX_TODO      = {{ $trxVerTodo ? 'true' : 'false' }};
+    // Vista por defecto (pagos por validar → si no hay, últimos 10 aprobados): sin fechas en la URL
+    var TRX_DEFECTO   = {{ $trxModo === 'defecto' ? 'true' : 'false' }};
     var TRX_Q         = '';
+    var TRX_SIN_SOP   = {{ $trxSinSop ? 'true' : 'false' }};
+    var TRX_ORDEN     = @js(request()->has('orden') ? $trxOrden : '');
+    var TRX_DIR       = @js(request()->has('orden') ? $trxDir : '');
     var TRX_Q_ENVIADO = '';
     var TRX_Q_SEQ     = 0;
     var TRX_Q_TIMER   = null;
@@ -1157,8 +1509,17 @@
         var h = document.querySelector('#sheet-transacciones #trxFechaHasta');
         return { desde: d ? (d.value || '') : '', hasta: h ? (h.value || '') : '' };
     }
+    function verPorValidar() {
+        TRX_TODO = false;
+        TRX_DEFECTO = true;
+        TRX_SIN_SOP = false;
+        PAGINA_ACTUAL = 1;
+        trxdbg('vista por defecto · pagos por validar', 'info');
+        refrescarTabla(null, 1);
+    }
     function aplicarRangoFechas(origen) {
         TRX_TODO = false;
+        TRX_DEFECTO = false;
         PAGINA_ACTUAL = 1;
         var r = leerRangoFechas();
         trxdbg('fechas · ' + (origen || 'Aplicar') + ' · ' + (r.desde || 'inicio-mes') + ' → ' + (r.hasta || 'fin-mes'), 'net');
@@ -1166,6 +1527,7 @@
     }
     function ponerMesActual() {
         TRX_TODO = false;
+        TRX_DEFECTO = false;
         var hoy = new Date(), y = hoy.getFullYear(), m = hoy.getMonth();
         function fm(n) { return (n < 10 ? '0' : '') + n; }
         var primero = y + '-' + fm(m + 1) + '-01';
@@ -1178,6 +1540,7 @@
     }
     function alternarVerTodo() {
         TRX_TODO = !TRX_TODO;
+        TRX_DEFECTO = !TRX_TODO;   // al quitar «Todo» se vuelve a la vista por defecto
         PAGINA_ACTUAL = 1;
         trxdbg('fechas · modo Histórico Completo=' + (TRX_TODO ? 'SÍ' : 'NO'), 'info');
         refrescarTabla(null, 1);
@@ -1194,12 +1557,16 @@
 
         if (TRX_TODO) {
             qs.set('todo', '1');
+        } else if (TRX_DEFECTO) {
+            // sin fechas: el servidor muestra los pagos por validar (o los últimos 10 aprobados)
         } else {
             var rango = leerRangoFechas();
             if (rango.desde) { qs.set('fecha_desde', rango.desde); }
             if (rango.hasta) { qs.set('fecha_hasta', rango.hasta); }
         }
         if (TRX_Q) { qs.set('q', TRX_Q); }
+        if (TRX_SIN_SOP) { qs.set('sin_soporte', '1'); }
+        if (TRX_ORDEN) { qs.set('orden', TRX_ORDEN); qs.set('dir', TRX_DIR || 'asc'); }
         var pg = pagina || PAGINA_ACTUAL || 1;
         if (pg > 1) qs.set('page_finanzas', pg);
         qs.set('_t', Date.now());
@@ -1303,7 +1670,7 @@
 
     function aplicarFiltro(inp) {
         inp = inp || document.getElementById('trxSearch');
-        var chip = document.querySelector('#sheet-transacciones .trx-filter-chip.active');
+        var chip = document.querySelector('#sheet-transacciones .trx-filter-chip.active:not(#trxSinSoporte)');
         var grp  = chip ? (chip.getAttribute('data-grp') || '') : '';
         var val  = inp ? (inp.value || '').toLowerCase().trim() : '';
         var visibles = 0;
@@ -1395,14 +1762,14 @@
             var b = tr.querySelector('.js-ver-trx');
             if (!b) return;
             var d = b.dataset;
-            filas.push([d.referencia || 'N/A', 'ID ' + (d.id || '—'), d.reserva || '', d.inmueble || '', d.pasarela || '', d.metodo || '', d.monto || '0.00', d.moneda || 'COP', d.estado || '', d.fecha || '', (d.soporte === '1' ? 'SÍ' : 'NO')]);
+            filas.push([d.referencia || 'N/A', 'ID ' + (d.id || '—'), d.reserva || '', d.inmueble || '', d.asociado || '', d.cedula || '', d.pasarela || '', d.metodo || '', d.monto || '0.00', d.moneda || 'COP', d.estado || '', d.fecha || '', (d.soporte === '1' ? 'SÍ' : 'NO')]);
         });
         if (!filas.length) {
             avisar('No hay transacciones visibles para exportar.', 'danger');
             return;
         }
         var celda = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
-        var lineas = [['#', 'Referencia', 'ID interno', 'Reserva', 'Inmueble', 'Pasarela', 'Método', 'Monto', 'Moneda', 'Estado', 'Fecha', 'Soporte'].map(celda).join(';')];
+        var lineas = [['#', 'Referencia', 'ID interno', 'Reserva', 'Inmueble', 'Asociado', 'Cédula', 'Pasarela', 'Método', 'Monto', 'Moneda', 'Estado', 'Fecha', 'Soporte'].map(celda).join(';')];
         filas.forEach(function (r, i) { lineas.push(([i + 1].concat(r)).map(celda).join(';')); });
         var blob = new Blob(['\ufeff' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
         var a = document.createElement('a');
@@ -1462,6 +1829,26 @@
         if (t.closest('#trxDbgCopy'))    { e.stopPropagation(); DBG.copy(); return; }
         if (t.closest('#trxDbgRefresh')) { e.stopPropagation(); refrescarTabla(null, PAGINA_ACTUAL); return; }
 
+        // Modal «Verificar»: cada botón indica la acción; rechazar pide confirmación
+        var btnAcc = t.closest('.js-trx-accion');
+        if (btnAcc) {
+            var fAcc = btnAcc.closest('form');
+            var acc = btnAcc.getAttribute('data-accion');
+            if (acc === 'rechazar' && !confirm('¿Rechazar este soporte? El asociado deberá subir un nuevo comprobante.')) {
+                e.preventDefault();
+                return;
+            }
+            if (acc === 'revision' && !confirm('Se enviará un correo al asociado pidiéndole revisar el comprobante, con 3 días hábiles para cargar uno correcto.\n\nEsto solo se puede hacer UNA vez por reserva. ¿Continuar?')) {
+                e.preventDefault();
+                return;
+            }
+            if (fAcc && fAcc.querySelector('input[name="accion"]')) {
+                fAcc.querySelector('input[name="accion"]').value = acc;
+            }
+            return; // sigue el submit normal → enviarFormulario (AJAX)
+        }
+
+        if (t.closest('#trxPorValidar'))    { verPorValidar(); return; }
         if (t.closest('#trxAplicarFechas')) { aplicarRangoFechas(); return; }
         if (t.closest('#trxMesActual'))     { ponerMesActual(); return; }
         if (t.closest('#trxVerTodoBtn'))    { alternarVerTodo(); return; }
@@ -1476,9 +1863,31 @@
             return;
         }
 
+        // Encabezado ordenable: primer clic asc (fecha y monto: desc), el siguiente invierte
+        var th = t.closest('th.trx-th-orden');
+        if (th && th.closest('#sheet-transacciones')) {
+            var campo = th.getAttribute('data-orden');
+            var dirAct = th.getAttribute('data-dir');
+            TRX_ORDEN = campo;
+            TRX_DIR = dirAct ? (dirAct === 'asc' ? 'desc' : 'asc') : ((campo === 'fecha' || campo === 'monto') ? 'desc' : 'asc');
+            PAGINA_ACTUAL = 1;
+            trxdbg('orden · ' + TRX_ORDEN + ' ' + TRX_DIR, 'info');
+            refrescarTabla(null, 1);
+            return;
+        }
+
+        // «Sin soporte de pago»: filtro en servidor (todas las páginas), se activa/desactiva
+        if (t.closest('#trxSinSoporte')) {
+            TRX_SIN_SOP = !TRX_SIN_SOP;
+            PAGINA_ACTUAL = 1;
+            trxdbg('filtro sin soporte de pago=' + (TRX_SIN_SOP ? 'SÍ' : 'NO'), 'info');
+            refrescarTabla(null, 1);
+            return;
+        }
+
         var chip = t.closest('.trx-filter-chip');
         if (chip && chip.closest('#sheet-transacciones')) {
-            document.querySelectorAll('#sheet-transacciones .trx-filter-chip').forEach(function (c) { c.classList.remove('active'); });
+            document.querySelectorAll('#sheet-transacciones .trx-filter-chip:not(#trxSinSoporte)').forEach(function (c) { c.classList.remove('active'); });
             chip.classList.add('active');
             aplicarFiltro();
             return;

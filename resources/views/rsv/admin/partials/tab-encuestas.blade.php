@@ -3,7 +3,7 @@
     Se incluye en modo Global y en modo Inmueble:
       @include('rsv.admin.partials.tab-encuestas', ['encPref' => 'enc', 'encInmueble' => null])
       @include('rsv.admin.partials.tab-encuestas', ['encPref' => 'single-enc', 'encInmueble' => $inmueble])
-    Sub-pestañas: Moderación · Novedades (bloque 1). Indicadores, Respuestas y Preguntas llegan después.
+    Sub-pestañas: Moderación · Novedades · Preguntas (cuestionario versionado; editar exige rsv.encuestas.configurar).
 --}}
 @php
     $encPref = $encPref ?? 'enc';
@@ -34,6 +34,22 @@
     $fechas = fn ($res) => ($res && $res->fecha_inicio && $res->fecha_fin)
         ? \Carbon\Carbon::parse($res->fecha_inicio)->format('d/m/Y') . ' al ' . \Carbon\Carbon::parse($res->fecha_fin)->format('d/m/Y') : '—';
     $tipoPorPregunta = \App\Models\Rsv\EncuestaPregunta::pluck('tipo', 'id');
+
+    // Preguntas del cuestionario vigente
+    $puedeVerPreg  = \App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::ENCUESTAS_VER, \App\Services\Rsv\RsvAcceso::ENCUESTAS_CONFIG);
+    $puedeConfPreg = \App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::ENCUESTAS_CONFIG);
+    $preguntasVig  = collect(); $versionEnc = 1; $retiradasCnt = 0;
+    if ($puedeVerPreg) {
+        try {
+            $preguntasVig = \App\Models\Rsv\EncuestaPregunta::vigentes()->withCount('respuestas')->get();
+            $versionEnc   = \App\Models\Rsv\EncuestaPregunta::versionVigente();
+            $retiradasCnt = \App\Models\Rsv\EncuestaPregunta::whereNotNull('version_hasta')->count();
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('admin.tab-encuestas preguntas: ' . $e->getMessage());
+        }
+    }
+    $tiposPreg    = \App\Models\Rsv\EncuestaPregunta::TIPOS_NOMBRE;
+    $aspectosPreg = \App\Models\Rsv\EncuestaPregunta::aspectosNombre();
 @endphp
 
 @once
@@ -83,6 +99,14 @@
                     @if($cntNov['abierta'] + $cntNov['en_revision'])<span class="badge bg-danger ms-1">{{ $cntNov['abierta'] + $cntNov['en_revision'] }}</span>@endif
                 </button>
             </li>
+            @if($puedeVerPreg)
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#{{ $encPref }}-sub-preguntas" type="button" role="tab">
+                        <i class="bi bi-ui-checks me-1"></i> Preguntas
+                        <span class="badge bg-secondary ms-1">{{ $preguntasVig->count() }}</span>
+                    </button>
+                </li>
+            @endif
         </ul>
     </div>
 
@@ -215,6 +239,68 @@
                 <div class="text-center py-3 enca-sub d-none js-enca-vacio">No hay novedades en este filtro.</div>
             </div>
         </div>
+
+        {{-- ═════════════ PREGUNTAS DEL CUESTIONARIO ═════════════ --}}
+        @if($puedeVerPreg)
+            <div class="tab-pane fade" id="{{ $encPref }}-sub-preguntas" role="tabpanel">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <span class="enca-sub">
+                        Cuestionario vigente: <b>versión {{ $versionEnc }}</b> · {{ $preguntasVig->count() }} preguntas
+                        @if($retiradasCnt) · {{ $retiradasCnt }} retiradas (se conservan en las encuestas ya respondidas)@endif.
+                        Los cambios aplican a las encuestas nuevas y a las pendientes; las respondidas no cambian.
+                    </span>
+                    @if($puedeConfPreg)
+                        <button type="button" class="enca-btn enca-btn-ok js-enca-toggle" data-target="#{{ $encPref }}-preg-nueva"><i class="bi bi-plus-lg"></i> Nueva pregunta</button>
+                    @endif
+                </div>
+
+                @if($puedeConfPreg)
+                    <div class="enca-card d-none js-enca-item" id="{{ $encPref }}-preg-nueva">
+                        <div class="enca-tit mb-1">Nueva pregunta</div>
+                        @include('rsv.admin.partials.encuesta-pregunta-form', ['pq' => null, 'urlPreg' => route('rsv.encuestas.preguntas.store'), 'botonPreg' => 'Agregar pregunta'])
+                        <div class="enca-msg js-enca-msg"></div>
+                    </div>
+                @endif
+
+                @forelse($preguntasVig as $pq)
+                    <div class="enca-card js-enca-item">
+                        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                            <div>
+                                <span class="enca-sub">#{{ $pq->orden }}</span>
+                                <span class="enca-tit">{{ $pq->texto }}</span>
+                                <div class="enca-sub">
+                                    {{ $tiposPreg[$pq->tipo] ?? $pq->tipo }}
+                                    · {{ $pq->aspecto ? ($aspectosPreg[$pq->aspecto] ?? $pq->aspecto) : 'Sin aspecto (informativa)' }}
+                                    · {{ $pq->obligatoria ? 'Obligatoria' : 'Opcional' }}
+                                    @if($pq->detalle_si) · con "Sí" pide detalle @endif
+                                    · {{ $pq->respuestas_count }} respuestas
+                                </div>
+                            </div>
+                            @if($puedeConfPreg)
+                                <div class="d-flex gap-1">
+                                    <button type="button" class="enca-btn enca-btn-sec js-enca-toggle" data-target="#{{ $encPref }}-preg-ed{{ $pq->id }}"><i class="bi bi-pencil"></i> Editar</button>
+                                    @if($pq->aspecto !== \App\Models\Rsv\EncuestaPregunta::ASPECTO_GENERAL)
+                                        <button type="button" class="enca-btn enca-btn-bad js-enca-preg-retirar" data-url="{{ route('rsv.encuestas.preguntas.retirar', $pq) }}"
+                                                data-texto="{{ $pq->texto }}"><i class="bi bi-archive"></i> Retirar</button>
+                                    @endif
+                                </div>
+                            @endif
+                        </div>
+                        @if($puedeConfPreg)
+                            <div class="d-none mt-2" id="{{ $encPref }}-preg-ed{{ $pq->id }}">
+                                @if($pq->respuestas_count)
+                                    <div class="enca-sub mb-1"><i class="bi bi-info-circle"></i> Ya tiene respuestas: si cambias algo distinto del orden se crea una versión nueva y las respuestas anteriores conservan el texto original.</div>
+                                @endif
+                                @include('rsv.admin.partials.encuesta-pregunta-form', ['pq' => $pq, 'urlPreg' => route('rsv.encuestas.preguntas.update', $pq), 'botonPreg' => 'Guardar cambios'])
+                            </div>
+                        @endif
+                        <div class="enca-msg js-enca-msg"></div>
+                    </div>
+                @empty
+                    <div class="text-center py-4 enca-sub">No hay preguntas vigentes.</div>
+                @endforelse
+            </div>
+        @endif
     </div>
 </div>
 
@@ -292,6 +378,36 @@
                     var rech = card.querySelector('[id^="rech"]'); if (rech) rech.classList.add('d-none');
                 }
             }).catch(function () { b.disabled = false; mensaje(card, 'Error de conexión.', false); });
+            return;
+        }
+
+        var pg = e.target.closest('.js-enca-preg-guardar');
+        if (pg) {
+            var cardP = pg.closest('.js-enca-item'), fp = pg.closest('.js-enca-preg-form'), dp = {};
+            fp.querySelectorAll('[name]').forEach(function (el) {
+                dp[el.name] = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value;
+            });
+            pg.disabled = true;
+            post(pg.getAttribute('data-url'), dp).then(function (res) {
+                pg.disabled = false;
+                if (!res.ok || !res.j.ok) { mensaje(cardP, errores(res.j), false); return; }
+                mensaje(cardP, res.j.message + ' Actualizando…', true);
+                setTimeout(function () { location.reload(); }, 900);
+            }).catch(function () { pg.disabled = false; mensaje(cardP, 'Error de conexión.', false); });
+            return;
+        }
+
+        var pr = e.target.closest('.js-enca-preg-retirar');
+        if (pr) {
+            if (!confirm('¿Retirar del cuestionario la pregunta "' + pr.getAttribute('data-texto') + '"?\nLas respuestas ya dadas se conservan.')) return;
+            var cardR = pr.closest('.js-enca-item');
+            pr.disabled = true;
+            post(pr.getAttribute('data-url'), {}).then(function (res) {
+                pr.disabled = false;
+                if (!res.ok || !res.j.ok) { mensaje(cardR, errores(res.j), false); return; }
+                mensaje(cardR, res.j.message + ' Actualizando…', true);
+                setTimeout(function () { location.reload(); }, 900);
+            }).catch(function () { pr.disabled = false; mensaje(cardR, 'Error de conexión.', false); });
             return;
         }
 
