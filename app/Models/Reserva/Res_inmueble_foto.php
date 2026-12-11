@@ -2,12 +2,14 @@
 
 namespace App\Models\Reserva;
 
+use App\Models\Concerns\UrlTemporalS3;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use App\Models\Reserva\Res_inmueble;
 
 class Res_inmueble_foto extends Model
 {
+    use UrlTemporalS3;
     use HasFactory;
     protected $table = 'res_inmueble_fotos';
 
@@ -20,14 +22,6 @@ class Res_inmueble_foto extends Model
 
     public function getFile ($nameFile)
     {
-        $url = '#';
-        if($nameFile) {
-            if (Storage::disk('s3')->exists($nameFile)) {
-                $url = Storage::disk('s3')->temporaryUrl(
-                    $nameFile, now()->addMinutes(5)
-                );
-            }
-        }
-        return $url;
+        return $this->urlTemporalS3($nameFile);
     }
 }

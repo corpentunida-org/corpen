@@ -2,6 +2,7 @@
 
 namespace App\Models\Soportes;
 
+use App\Models\Concerns\UrlTemporalS3;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Storage;
 
 class ScpSoporte extends Model
 {
+    use UrlTemporalS3;
     use HasFactory;
 
     protected $table = 'scp_soportes';
@@ -75,14 +77,7 @@ class ScpSoporte extends Model
 
     public function getFile($nameFile)
     {
-        $url = '#';
-        if ($nameFile) {
-            /** @var \Illuminate\Filesystem\AwsS3V3Adapter|\Illuminate\Contracts\Filesystem\Filesystem $s3 */
-            if (Storage::disk('s3')->exists($nameFile)) {
-                $url = Storage::disk('s3')->temporaryUrl($nameFile, now()->addMinutes(5));
-            }
-        }
-        return $url;
+        return $this->urlTemporalS3($nameFile);
     }
 
     public function lineaCredito()

@@ -276,8 +276,10 @@ class VacacionSolicitudController extends Controller
             ->get();
 
         $politica = VacacionPolitica::vigente();
-        $saldoNegativo = Empleado::with('tercero')->where('estado', 'activo')->get()
-            ->map(fn (Empleado $e) => ['empleado' => $e, 'saldo' => $this->calculador->saldoActual($e, $politica)])
+        $activos = Empleado::with(['tercero', 'contratoActivo'])->where('estado', 'activo')->get();
+        $saldos = $this->calculador->saldosActuales($activos, $politica);
+        $saldoNegativo = $activos
+            ->map(fn (Empleado $e) => ['empleado' => $e, 'saldo' => $saldos[$e->id] ?? null])
             ->filter(fn ($item) => $item['saldo'] !== null && $item['saldo'] < 0)
             ->sortBy(fn ($item) => mb_strtolower(\Illuminate\Support\Str::ascii($item['empleado']->nombre_apellidos)))
             ->values();

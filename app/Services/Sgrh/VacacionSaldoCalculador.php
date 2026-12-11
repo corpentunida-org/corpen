@@ -4,7 +4,9 @@ namespace App\Services\Sgrh;
 
 use App\Models\Sgrh\Empleado;
 use App\Models\Sgrh\VacacionPolitica;
+use App\Models\Sgrh\VacacionSaldoAjuste;
 use App\Models\Sgrh\VacacionSolicitud;
+use Illuminate\Support\Collection;
 
 /**
  * El saldo de vacaciones se calcula siempre en vivo, nunca se guarda un total materializado
@@ -68,5 +70,36 @@ class VacacionSaldoCalculador
         }
 
         return $causados - $this->diasTomados($empleado) + $this->diasAjustados($empleado);
+    }
+
+    /**
+     * saldoActual() para muchos colaboradores con 2 consultas agrupadas en vez de 2 por persona
+     * (listados como Alertas). Conviene precargar 'contratoActivo' (de ahí sale la antigüedad).
+     *
+     * @param  Collection<int, Empleado>  $empleados
+     * @return array<int, float|null>  empleado_id => saldo (null = antigüedad sin determinar)
+     */
+    public function saldosActuales(Collection $empleados, ?VacacionPolitica $politica = null): array
+    {
+        $politica ??= VacacionPolitica::vigente();
+        $ids = $empleados->pluck('id')->all();
+        if (!$ids) {
+            return [];
+        }
+        $tomados = VacacionSolicitud::whereIn('empleado_id', $ids)->aprobadas()
+            ->groupBy('empleado_id')->selectRaw('empleado_id, SUM(dias_habiles) AS total')
+            ->pluck('total', 'empleado_id');
+        $ajustes = VacacionSaldoAjuste::whereIn('empleado_id', $ids)
+            ->groupBy('empleado_id')->selectRaw('empleado_id, SUM(dias) AS total')
+            ->pluck('total', 'empleado_id');
+
+        $saldos = [];
+        foreach ($empleados as $e) {
+            $causados = $this->diasCausados($e, $politica);
+            $saldos[$e->id] = $causados === null
+                ? null
+                : $causados - (float) ($tomados[$e->id] ?? 0) + (float) ($ajustes[$e->id] ?? 0);
+        }
+        return $saldos;
     }
 }

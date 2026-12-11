@@ -2,6 +2,7 @@
 
 namespace App\Models\Flujo;
 
+use App\Models\Concerns\UrlTemporalS3;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use App\Models\User;
@@ -9,20 +10,13 @@ use Illuminate\Support\Facades\Storage;
 
 class TaskComment extends Model
 {
+    use UrlTemporalS3;
     use HasFactory;
     protected $table = 'wor_task_comments';
 
     public function getFile ($nameFile)
     {
-        $url = '#';
-        if($nameFile) {
-            if (Storage::disk('s3')->exists($nameFile)) {
-                $url = Storage::disk('s3')->temporaryUrl(
-                    $nameFile, now()->addMinutes(5)
-                );
-            }
-        }
-        return $url;
+        return $this->urlTemporalS3($nameFile);
     }
 
     protected $fillable = [
