@@ -851,7 +851,7 @@
                             if ($reservaCerrada && $i !== $curKey) $cls .= ' apagado';
                             if ($rutaEstado && !$reservaCerrada) $cls .= ' clickable';
                         @endphp
-                        <div class="{{ $cls }}" data-stid="{{ $s->id }}" title="{{ $s->name }}{{ $isTerm ? ' (estado terminal)' : '' }}">
+                        <div class="{{ $cls }}" data-stid="{{ $s->id }}" title="{{ $s->name }}{{ $isTerm ? ' (cierra la reserva)' : '' }}">
                             <span class="rt-line"></span>
                             <span class="rt-dot">
                                 @if($hecho)<i class="bi bi-check-lg"></i>
@@ -882,7 +882,7 @@
                         <select name="id_rsv_statuses" id="rsvEstadoSelect" class="form-select form-select-sm mb-1 fw-semibold" style="font-size:9px; color:var(--ink-2);" title="Elige el nuevo estado de la reserva">
                             @foreach($steps as $s)
                                 <option value="{{ $s->id }}" {{ ($siguiente?->id ?? $reservaSel->id_rsv_statuses) == $s->id ? 'selected' : '' }}>
-                                    {{ $s->name }}{{ ($siguiente && $s->id == $siguiente->id) ? ' · siguiente paso' : '' }}{{ $esTerminal($s->name) ? ' · terminal' : '' }}
+                                    {{ $s->name }}{{ ($siguiente && $s->id == $siguiente->id) ? ' · siguiente paso' : '' }}
                                 </option>
                             @endforeach
                         </select>

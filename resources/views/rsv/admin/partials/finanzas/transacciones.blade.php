@@ -228,7 +228,6 @@
         }
     } catch (\Throwable $eR) {}
 
-    $trxEstados = ['Pendiente', 'Aprobado', 'Rechazado', 'Anulado'];
     $trxTotal   = method_exists($listadoTransacciones, 'total') ? $listadoTransacciones->total() : $listadoTransacciones->count();
 
     $trxFragmentoUrl = '';
@@ -264,6 +263,39 @@
         return 'pendiente';
     };
     $trxNombreEstado = fn ($estRaw) => mb_strtolower(trim((string) $estRaw)) === '0' ? 'Sistema anterior' : (string) $estRaw;
+
+    /* 4b. Tarjetas de totales: TODO el histórico (solo respeta el inmueble), no la página ni el
+          rango de fechas. Rechazados incluye los anulados de antes (ya no se anula desde el panel). */
+    $trxKpi = ['aprobado' => [0, 0.0], 'validar' => [0, 0.0], 'subir' => [0, 0.0], 'anulado' => [0, 0.0], 'anterior' => [0, 0.0]];
+    try {
+        $kq = \Illuminate\Support\Facades\DB::table("$trxT as t")->whereNull('t.deleted_at');
+        if (!$trxGlobal && is_numeric($trxInmId)) {
+            $kq->join('rsv_reservas as kr', 'kr.id', '=', 't.id_rsv_reservas')->where('kr.id_rsv_catalogo_inmueble', $trxInmId);
+        }
+        $kFilas = $kq->selectRaw("LOWER(TRIM(COALESCE(t.estado_pago, 'pendiente'))) AS est,
+                CASE WHEN t.soporte_pago IS NULL OR TRIM(t.soporte_pago) = '' THEN 0 ELSE 1 END AS sop,
+                COUNT(*) AS n, SUM(t.monto) AS total")
+            ->groupBy('est', 'sop')->get();
+        foreach ($kFilas as $kf) {
+            $g = $trxClasificarGrupo($kf->est);
+            $k = $g === 'pendiente' ? ($kf->sop ? 'validar' : 'subir') : $g;
+            $trxKpi[$k][0] += (int) $kf->n;
+            $trxKpi[$k][1] += (float) $kf->total;
+        }
+        // Anulados (también con deleted_at) cuentan en Rechazados
+        $ka = \Illuminate\Support\Facades\DB::table("$trxT as t")->whereNotNull('t.deleted_at')
+            ->whereRaw("LOWER(TRIM(COALESCE(t.estado_pago, ''))) IN ('anulado','rechazado')");
+        if (!$trxGlobal && is_numeric($trxInmId)) {
+            $ka->join('rsv_reservas as kr', 'kr.id', '=', 't.id_rsv_reservas')->where('kr.id_rsv_catalogo_inmueble', $trxInmId);
+        }
+        $kaf = $ka->selectRaw('COUNT(*) AS n, SUM(t.monto) AS total')->first();
+        $trxKpi['anulado'][0] += (int) ($kaf->n ?? 0);
+        $trxKpi['anulado'][1] += (float) ($kaf->total ?? 0);
+    } catch (\Throwable $e) {
+        $trxDbgErrores[] = 'tarjetas: ' . $e->getMessage();
+    }
+    $trxMoney = fn ($v) => '$' . number_format((float) $v, 0, ',', '.');
+
 
     $trxDbgSoporte = 0;
     $trxDbgEstados = [];
@@ -309,8 +341,8 @@
         'busqueda'      => ['q' => $trxQ !== '' ? $trxQ : null, 'ambito' => 'todas las páginas del rango'],
         'eliminacion_logica' => [
             'modelo_soft_deletes'  => $trxSoftDeletes,
-            'anular_via'           => 'DELETE (spoofing) · estado_pago=Anulado + deleted_at',
-            'modal_anular'         => true,
+            'anular_via'           => 'solo administrador (rsv.config.gestionar), sin botón en el panel',
+            'modal_anular'         => false,
             'bloqueado_si_anulada' => true,
         ],
         'transacciones' => $trxTotal,
@@ -461,6 +493,40 @@
             </div>
         @endif
 
+        <!-- TARJETAS DE TOTALES (todo el histórico del contexto) -->
+        <style>
+            .trx-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+            .trx-kpi { border: 1px solid var(--grid, #e2e8f0); border-radius: 8px; padding: 8px 10px; background: #fff; }
+            .trx-kpi .lbl { font-size: 7.5px; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; font-weight: 700; }
+            .trx-kpi .val { font-size: 14px; font-weight: 800; line-height: 1.2; }
+            .trx-kpi .sub { font-size: 8px; color: #94a3b8; }
+            .trx-kpi.js-trx-kpi-validar { cursor: pointer; }
+            .trx-kpi.js-trx-kpi-validar:hover { border-color: #fcd34d; background: #fffdf5; }
+            @media (max-width: 767.98px) { .trx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        </style>
+        <div class="trx-kpis">
+            <div class="trx-kpi" title="Suma de los pagos aprobados (incluye los del sistema anterior aprobados por migración)">
+                <div class="lbl"><i class="bi bi-check-circle text-success"></i> Aprobado</div>
+                <div class="val text-success">{{ $trxMoney($trxKpi['aprobado'][1]) }}</div>
+                <div class="sub">{{ $trxKpi['aprobado'][0] }} pago(s)</div>
+            </div>
+            <div class="trx-kpi js-trx-kpi-validar" role="button" title="Ver los pagos por validar">
+                <div class="lbl"><i class="bi bi-hourglass-split" style="color:#b45309;"></i> Por validar</div>
+                <div class="val" style="color:#b45309;">{{ $trxMoney($trxKpi['validar'][1]) }}</div>
+                <div class="sub">{{ $trxKpi['validar'][0] }} con soporte{{ $trxKpi['subir'][0] ? ' · ' . $trxKpi['subir'][0] . ' sin soporte' : '' }}</div>
+            </div>
+            <div class="trx-kpi" title="Pagos rechazados con «Verificar» y los anulados de antes">
+                <div class="lbl"><i class="bi bi-x-circle text-danger"></i> Rechazados / anulados</div>
+                <div class="val text-danger">{{ $trxMoney($trxKpi['anulado'][1]) }}</div>
+                <div class="sub">{{ $trxKpi['anulado'][0] }} pago(s)</div>
+            </div>
+            <div class="trx-kpi" title="Pagos del sistema anterior que siguen sin validar (reservas canceladas o pendientes)">
+                <div class="lbl"><i class="bi bi-archive" style="color:#64748b;"></i> Sistema anterior</div>
+                <div class="val" style="color:#64748b;">{{ $trxMoney($trxKpi['anterior'][1]) }}</div>
+                <div class="sub">{{ $trxKpi['anterior'][0] }} pago(s) sin validar</div>
+            </div>
+        </div>
+
         <!-- HEADER FILA 1: TÍTULO + FILTRO DE FECHAS + ACCIONES -->
         <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap" style="gap: 8px;">
             <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -527,7 +593,7 @@
                     <span class="st-dot" style="background:#b45309;"></span>Pendientes (${{ number_format($trxSumPend, 0) }}) <span class="trx-chip-cnt">{{ $trxGruposCnt['pendiente'] }}</span>
                 </button>
                 <button type="button" class="trx-filter-chip" data-grp="anulado">
-                    <span class="st-dot" style="background:#b91c1c;"></span>Anulados/Rech. <span class="trx-chip-cnt">{{ $trxGruposCnt['anulado'] }}</span>
+                    <span class="st-dot" style="background:#b91c1c;"></span>Rechazados / anulados <span class="trx-chip-cnt">{{ $trxGruposCnt['anulado'] }}</span>
                 </button>
                 <button type="button" class="trx-filter-chip" data-grp="anterior" title="Pagos migrados del sistema anterior (sin validación en este sistema)">
                     <span class="st-dot" style="background:#64748b;"></span>Sistema anterior <span class="trx-chip-cnt">{{ $trxGruposCnt['anterior'] }}</span>
@@ -571,6 +637,7 @@
                     </tr>
                 </thead>
                 <tbody id="tbodyTransacciones">
+                    @php $trxQuienEstado = \App\Models\Rsv\TransaccionFinanciera::ultimoCambioDeEstado($listadoTransacciones instanceof \Illuminate\Contracts\Pagination\Paginator ? $listadoTransacciones->items() : $listadoTransacciones); @endphp
 
                     @forelse($listadoTransacciones as $trx)
                         @php
@@ -638,6 +705,9 @@
                             </td>
                             <td class="strong">
                                 <span class="st-dot" style="background: {{ $colorEst }};"></span>{{ mb_strtoupper($trxNombreEstado($estadoRaw)) }}
+                                @if(in_array($grpEst, ['aprobado', 'anulado'], true) && ($qe = $trxQuienEstado[$trx->id] ?? null))
+                                    <div class="sub fw-normal" style="white-space: normal; max-width: 190px; line-height: 1.25;" title="Último cambio de estado">por {{ $qe['quien'] }}{{ $qe['fecha'] ? ' · ' . $qe['fecha']->format('d/m/Y H:i') : '' }}</div>
+                                @endif
                             </td>
                             <td class="sub num">
                                 {{ $fechaTrx ? $fechaTrx->format('d/m/Y' . ($trx->created_at ? ' H:i' : '')) : '—' }}
@@ -730,9 +800,8 @@
                                             <button type="button" class="btn-mini text-danger" data-bs-toggle="modal" data-bs-target="#trxAnulAprobModal-{{ $trx->id }}"
                                                     title="Devuelve el pago a Pendiente de validación (observación obligatoria)">Anular aprobación</button>
                                         @endif
-                                    @elseif($grpEst !== 'anulado')
-                                        <button type="button" class="btn-mini text-danger" data-bs-toggle="modal" data-bs-target="#trxDelModal-{{ $trx->id }}">Anular</button>
                                     @endif
+                                    {{-- Sin «Anular»: un pago no aprobado se aprueba o rechaza con «Verificar» --}}
                                 @endif
                             </td>
                         </tr>
@@ -835,12 +904,9 @@
 
                                 <div class="col-6">
                                     <label class="form-label">Estado Inicial</label>
-                                    <select class="form-select form-select-sm" name="estado_pago">
-                                        @foreach($trxEstados as $est)
-                                            <option value="{{ $est }}" {{ $est === 'Aprobado' ? 'selected' : '' }}>{{ strtoupper($est) }}</option>
-                                        @endforeach
-                                    </select>
-                                    <div class="ps-err-msg" data-error-for="estado_pago"></div>
+                                    {{-- Todo pago entra Pendiente: se aprueba con «Verificar» (confirma la reserva) --}}
+                                    <input type="text" class="form-control form-control-sm" value="PENDIENTE" disabled>
+                                    <div class="sub">Luego apruébalo con «Verificar»</div>
                                 </div>
                                 <div class="col-6">
                                     <label class="form-label">Referencia externa / CUS</label>
@@ -1092,23 +1158,20 @@
                                     <div class="col-6">
                                         <label class="form-label">Estado</label>
                                         @php $eAprob = $trxClasificarGrupo($trx->estado_pago ?? 'Pendiente') === 'aprobado'; @endphp
-                                        {{-- Aprobado: el estado no se cambia aquí (no viaja: disabled) → «Anular aprobación» --}}
-                                        <select class="form-select form-select-sm" name="estado_pago" @disabled($eAprob)>
-                                            @foreach($trxEstados as $est)
-                                                <option value="{{ $est }}" {{ strtolower($est) === strtolower((string) ($trx->estado_pago ?? 'Pendiente')) ? 'selected' : '' }}>{{ strtoupper($est) }}</option>
+                                        {{-- Aquí no se aprueba ni rechaza (eso es «Verificar»); solo se puede devolver
+                                             a Pendiente un pago no aprobado. Aprobado → «Anular aprobación». --}}
+                                        @php
+                                            $eActual = (string) ($trx->estado_pago ?? 'Pendiente');
+                                            $eOpciones = collect([$eActual, 'Pendiente'])->unique(fn ($e) => mb_strtolower(trim($e)));
+                                        @endphp
+                                        <select class="form-select form-select-sm" name="estado_pago" @disabled($eAprob || $eOpciones->count() < 2)>
+                                            @foreach($eOpciones as $est)
+                                                <option value="{{ $est }}" @selected($loop->first)>{{ strtoupper($est === '0' ? 'Sistema anterior' : $est) }}</option>
                                             @endforeach
                                         </select>
-                                        @if($eAprob)<div class="sub">Para cambiarlo usa «Anular aprobación»</div>@endif
+                                        <div class="sub">{{ $eAprob ? 'Para cambiarlo usa «Anular aprobación»' : 'Para aprobar o rechazar usa «Verificar»' }}</div>
                                         <div class="ps-err-msg" data-error-for="estado_pago"></div>
                                     </div>
-                                    @if(strtolower((string) ($trx->estado_pago ?? '')) !== 'rechazado' && !$eAprob)
-                                        <div class="col-12">
-                                            <label class="form-label">Motivo del rechazo <span class="sub">(solo si lo marcas RECHAZADO · se envía al asociado por correo)</span></label>
-                                            <textarea class="form-control form-control-sm" name="motivo_rechazo" rows="2" maxlength="500"
-                                                      placeholder="Ej.: el archivo no es un comprobante de pago / el valor no coincide…"></textarea>
-                                            <div class="ps-err-msg" data-error-for="motivo_rechazo"></div>
-                                        </div>
-                                    @endif
                                     <div class="col-6">
                                         <label class="form-label">Referencia</label>
                                         <input type="text" class="form-control form-control-sm" name="referencia_externa" maxlength="100" value="{{ $trx->referencia_externa ?? '' }}">
@@ -1131,44 +1194,6 @@
                 </div>
             </div>
 
-            <div class="modal fade reservas-soft-modal" id="trxDelModal-{{ $trx->id }}" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered modal-sm">
-                    <div class="modal-content">
-                        <div class="modal-body p-3 text-center">
-                            <i class="bi bi-slash-circle text-danger" style="font-size: 1.3rem;"></i>
-                            <h6 class="fw-bold mt-2 mb-1" style="font-size: 0.9rem;">Anular transacción</h6>
-                            <p class="mb-2" style="font-size: 8.5px; color: #64748b;">
-                                Se marcará <b style="color: #334155;">#{{ $trx->referencia_externa ?? $trx->id }}</b> por <b style="color: #334155;">${{ number_format((float) ($trx->monto ?? 0), 2) }}</b> como <b>ANULADA</b>.
-                            </p>
-                            <div class="st-warn mb-2 d-none ps-err-general"></div>
-
-                            @if(strtolower((string) ($trx->estado_pago ?? '')) === 'anulado')
-                                <div class="st-warn mb-2">
-                                    <i class="bi bi-lock-fill me-1"></i> Esta transacción ya está ANULADA.
-                                </div>
-                                <button type="button" class="btn btn-sm py-1 px-2 w-100" disabled style="font-size: 10.5px; background: #f8fafc; color: #94a3b8; border: 1px solid #e2e8f0; cursor: not-allowed;">
-                                    <i class="bi bi-slash-circle"></i> Anulada
-                                </button>
-                            @else
-                                <form action="{{ $trxBase }}/{{ $trx->id }}" method="POST" class="js-ajax-trx text-start" data-trx-id="{{ $trx->id }}">
-                                    @csrf
-                                    @method('DELETE')
-                                    <label class="form-label">Observación <span class="text-danger">*</span></label>
-                                    <textarea class="form-control form-control-sm mb-1" name="observacion" rows="2" maxlength="500" required
-                                              placeholder="Ej.: pago duplicado / registrado por error"></textarea>
-                                    <div class="ps-err-msg mb-2" data-error-for="observacion"></div>
-                                    <button type="submit" class="btn btn-sm py-1 px-2 w-100" style="font-size: 10.5px; background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; font-weight: 700;">
-                                        <i class="bi bi-slash-circle"></i> Confirmar anulación
-                                    </button>
-                                </form>
-                            @endif
-                        </div>
-                        <div class="modal-footer justify-content-center">
-                            <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2" style="font-size: 10.5px;" data-bs-dismiss="modal">Cerrar</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
             @endif
 
             {{-- ANULAR APROBACIÓN: el pago aprobado no se elimina; vuelve a Pendiente con observación --}}
@@ -1848,7 +1873,7 @@
             return; // sigue el submit normal → enviarFormulario (AJAX)
         }
 
-        if (t.closest('#trxPorValidar'))    { verPorValidar(); return; }
+        if (t.closest('#trxPorValidar') || t.closest('.js-trx-kpi-validar')) { verPorValidar(); return; }
         if (t.closest('#trxAplicarFechas')) { aplicarRangoFechas(); return; }
         if (t.closest('#trxMesActual'))     { ponerMesActual(); return; }
         if (t.closest('#trxVerTodoBtn'))    { alternarVerTodo(); return; }

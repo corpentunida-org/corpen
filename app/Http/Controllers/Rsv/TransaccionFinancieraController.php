@@ -166,15 +166,15 @@ class TransaccionFinancieraController extends Controller
     {
         $validatedData = $request->validated();
 
-        // El asociado solo reporta pagos de SUS reservas y siempre quedan "Pendiente" (antes podía
-        // enviar estado_pago=Aprobado). Contabilidad/admin (rsv.pagos.validar) registran con cualquier estado.
+        // El asociado solo reporta pagos de SUS reservas. Todo pago nuevo entra "Pendiente", también
+        // los que registra contabilidad: aprobar o rechazar se hace con «Verificar», que además
+        // confirma la reserva y deja la observación (antes un pago podía nacer Aprobado con la
+        // reserva aún Pendiente).
         $puedeValidar = RsvAcceso::puede(RsvAcceso::PAGOS_VALIDAR);
         if (!$puedeValidar && !RsvAcceso::esTitular((int) ($validatedData['id_rsv_reservas'] ?? 0))) {
             return RsvAcceso::denegado('Solo puedes reportar pagos de tus reservas.');
         }
-        if (!$puedeValidar) {
-            $validatedData['estado_pago'] = 'Pendiente';
-        }
+        $validatedData['estado_pago'] = 'Pendiente';
 
         // Procesar archivo cargado si proviene de multipart/form-data
         if ($request->hasFile('soporte_pago')) {
@@ -263,32 +263,36 @@ class TransaccionFinancieraController extends Controller
                 ], 404);
             }
 
-            // Un pago aprobado no cambia de estado desde «Editar»: hay que usar «Anular aprobación»
-            // (observación obligatoria). Los demás datos sí se pueden corregir.
-            if (self::estaAprobado($transaccion) && array_key_exists('estado_pago', $validatedData)
-                && mb_strtolower(trim((string) $validatedData['estado_pago'])) !== mb_strtolower(trim((string) $transaccion->estado_pago))) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'El pago está aprobado: para cambiar su estado usa «Anular aprobación» y deja la observación.',
-                ], 422);
+            // «Editar» corrige datos (valor, método, referencia, soporte) pero no decide el pago:
+            // aprobar/rechazar va por «Verificar» (confirma la reserva y deja observación) y quitar
+            // una aprobación por «Anular aprobación». Solo se permite devolver un pago a Pendiente
+            // (p. ej. un rechazado que se vuelve a revisar), y nunca si está aprobado.
+            if (array_key_exists('estado_pago', $validatedData)) {
+                $nuevo = mb_strtolower(trim((string) $validatedData['estado_pago']));
+                $actual = mb_strtolower(trim((string) $transaccion->estado_pago));
+                if ($nuevo !== $actual) {
+                    if (self::estaAprobado($transaccion)) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'El pago está aprobado: para cambiar su estado usa «Anular aprobación» y deja la observación.',
+                        ], 422);
+                    }
+                    if ($nuevo !== 'pendiente') {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Para aprobar o rechazar el pago usa «Verificar»: así se confirma la reserva y queda la observación.',
+                            'errors'  => ['estado_pago' => ['Usa «Verificar» para aprobar o rechazar.']],
+                        ], 422);
+                    }
+                }
             }
-
-            // motivo_rechazo no es columna: solo viaja en el correo al asociado
-            $motivoRechazo = trim((string) ($validatedData['motivo_rechazo'] ?? ''));
-            unset($validatedData['motivo_rechazo']);
-            $estabaRechazada = str_contains(mb_strtolower((string) $transaccion->estado_pago), 'rechaz');
+            unset($validatedData['motivo_rechazo']); // el rechazo con aviso al asociado va por «Verificar»
 
             DB::transaction(function () use ($transaccion, $validatedData) {
                 $transaccion->update($validatedData);
             });
 
             $transaccion->load(['reserva', 'pasarela']);
-
-            // Contabilidad acaba de RECHAZAR el soporte → la reserva vuelve a "Pendiente subir pago"
-            // (estado derivado) con plazo nuevo, y se avisa al asociado.
-            if (!$estabaRechazada && str_contains(mb_strtolower((string) $transaccion->estado_pago), 'rechaz')) {
-                $this->notificarSoporteRechazado($transaccion, $motivoRechazo);
-            }
 
             return response()->json([
                 'success' => true,
@@ -667,6 +671,12 @@ class TransaccionFinancieraController extends Controller
 
     public function destroy(Request $request, string $id): JsonResponse
     {
+        // Contabilidad no anula pagos: los aprueba o rechaza con «Verificar». Anular queda solo
+        // para el administrador del módulo (sin botón en el panel).
+        if (!RsvAcceso::puede(RsvAcceso::CONFIG)) {
+            return RsvAcceso::denegado('Los pagos no se anulan: usa «Verificar» para aprobar o rechazar el soporte.');
+        }
+
         $datos = $request->validate([
             'observacion' => 'required|string|max:500',
         ], [

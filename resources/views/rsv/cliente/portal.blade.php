@@ -286,7 +286,7 @@
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" data-bs-toggle="tab" data-bs-target="#cli-reservas" type="button" role="tab">
                             <i class="bi bi-calendar2-check me-1"></i> Mis Reservas
-                            <span class="badge bg-light text-secondary border ms-1" id="portalBadgeReservas">{{ $cliTotal }}</span>
+                            <span class="badge bg-light text-secondary border ms-1" id="portalBadgeReservas" title="Reservas activas (en curso o por venir)">{{ $cliActivas }}</span>
                         </button>
                     </li>
                     <li class="nav-item" role="presentation">

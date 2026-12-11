@@ -156,4 +156,57 @@ class TransaccionFinanciera extends Model
             'id_rsv_pasarela'
         );
     }
+
+    /**
+     * Quién y cuándo dejó cada pago en su estado actual, para mostrarlo en las tablas.
+     * Fuente: rsv_audit_logs (cada UPDATED que cambia estado_pago guarda usuario y hora). Los pagos
+     * del sistema anterior aprobados por el comando rsv:aprobar-pagos-migrados no pasan por la
+     * auditoría: se reconocen por su línea en el historial de la reserva.
+     *
+     * @param  iterable<self>  $transacciones
+     * @return array<int, array{quien: string, fecha: ?\Illuminate\Support\Carbon}>  por id de pago
+     */
+    public static function ultimoCambioDeEstado(iterable $transacciones): array
+    {
+        $txs = collect($transacciones)->filter(fn ($t) => $t && $t->id);
+        if ($txs->isEmpty()) {
+            return [];
+        }
+        $out = [];
+        try {
+            $logs = \Illuminate\Support\Facades\DB::table('rsv_audit_logs as a')
+                ->leftJoin('users as u', 'u.id', '=', 'a.id_user')
+                ->where('a.tabla_afectada', (new self)->getTable())
+                ->where('a.accion', 'UPDATED')
+                ->whereIn('a.registro_id', $txs->pluck('id')->all())
+                ->whereNotNull(\Illuminate\Support\Facades\DB::raw("JSON_EXTRACT(a.datos_nuevos, '$.estado_pago')"))
+                ->orderBy('a.id')
+                ->get(['a.registro_id', 'a.created_at', 'u.name']);
+            foreach ($logs as $l) { // en orden: queda el último cambio
+                $out[(int) $l->registro_id] = [
+                    'quien' => (string) ($l->name ?: 'Sistema'),
+                    'fecha' => $l->created_at ? \Illuminate\Support\Carbon::parse($l->created_at) : null,
+                ];
+            }
+
+            $sinLog = $txs->filter(fn ($t) => !isset($out[$t->id]) && mb_strtolower((string) $t->estado_pago) === 'aprobado');
+            if ($sinLog->isNotEmpty()) {
+                $hist = \Illuminate\Support\Facades\DB::table('rsv_historial_estados')
+                    ->whereIn('id_rsv_reservas', $sinLog->pluck('id_rsv_reservas')->unique()->all())
+                    ->where('comentario', 'like', 'Pago aprobado por migraci%')
+                    ->get(['comentario', 'created_at']);
+                foreach ($hist as $h) {
+                    if (preg_match('/TX #(\d+)/', (string) $h->comentario, $m) && $sinLog->contains('id', (int) $m[1])) {
+                        $out[(int) $m[1]] = [
+                            'quien' => 'Migración (sistema anterior)',
+                            'fecha' => $h->created_at ? \Illuminate\Support\Carbon::parse($h->created_at) : null,
+                        ];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('TransaccionFinanciera::ultimoCambioDeEstado: ' . $e->getMessage());
+        }
+        return $out;
+    }
 }
