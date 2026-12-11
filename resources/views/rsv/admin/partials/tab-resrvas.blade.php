@@ -647,8 +647,16 @@
         return $conSoporte->contains(fn ($tx) => str_contains(mb_strtolower((string) $tx->estado_pago), 'aprob')) ? null : 'valida';
     };
 
-    $dsMap = function ($r) use ($dsSubPendiente) {
+    $dsFechaSolicitud = function ($r) {
+        if ($r->created_at) return [$r->created_at->format('Y-m-d H:i'), 0];
+        $txs = $r->relationLoaded('transacciones') ? $r->transacciones : collect();
+        $f = $txs->map(fn ($tx) => $tx->created_at ?? $tx->updated_at)->filter()->min();
+        return [$f ? \Illuminate\Support\Carbon::parse($f)->format('Y-m-d H:i') : '', 1];
+    };
+
+    $dsMap = function ($r) use ($dsSubPendiente, $dsFechaSolicitud) {
         $sub = $dsSubPendiente($r);
+        $fc  = $dsFechaSolicitud($r);
         return [
             'id'     => (int) $r->id,
             'k'      => (string) $r->id_rsv_statuses . ($sub ? '-' . $sub : ''),
@@ -662,6 +670,10 @@
             'stn'    => (string) (optional($r->status)->name ?? 'Pendiente'),
             'fi'     => $r->fecha_inicio ? $r->fecha_inicio->format('Y-m-d') : '',
             'ff'     => $r->fecha_fin ? $r->fecha_fin->format('Y-m-d') : '',
+            // Fecha de la solicitud. Las del sistema anterior no traen created_at: se usa la del
+            // primer pago (en esos pagos la fecha real está en updated_at) y se marca con 'fcx'.
+            'fc'     => $fc[0],
+            'fcx'    => $fc[1],
             'monto'  => (float) ($r->monto_total ?? 0),
             'com'    => (string) ($r->comentario_reserva ?? ''),
         ];
@@ -1206,11 +1218,13 @@
 
 <!-- TABLA -->
 <div class="table-responsive">
-    <table class="table table-sm table-hover align-middle mb-0" style="min-width: 780px;">
+    <table class="table table-sm table-hover align-middle mb-0" style="min-width: 860px;">
         <thead>
             <tr>
                 <th class="rv-num">#</th>
-                <th>Código</th><th>Titular</th><th>Inmueble</th>
+                <th>Código</th>
+                <th class="sortable" data-sort="fc" title="Fecha en que se hizo la reserva">Solicitud <i class="bi bi-arrow-down-up s-ind"></i></th>
+                <th>Titular</th><th>Inmueble</th>
                 <th class="sortable" data-sort="fi">Check-in <i class="bi bi-arrow-down-up s-ind"></i></th>
                 <th>Check-out</th><th class="text-center">N</th>
                 <th class="text-end sortable" data-sort="monto">Monto <i class="bi bi-arrow-down-up s-ind"></i></th>
@@ -1218,7 +1232,7 @@
             </tr>
         </thead>
         <tbody id="tbodyReservas">
-            <tr><td colspan="10" class="text-center py-3" style="font-size: 8.5px; color: #b3bcc7;">
+            <tr><td colspan="11" class="text-center py-3" style="font-size: 8.5px; color: #b3bcc7;">
                 <i class="bi bi-hourglass-split me-1"></i> Cargando reservas…
             </td></tr>
         </tbody>
@@ -1789,8 +1803,8 @@
 
             if (sortAttr) {
                 lista.sort(function (a, b) {
-                    var va = sortAttr === 'monto' ? Number(a.monto || 0) : (a.fi || '');
-                    var vb = sortAttr === 'monto' ? Number(b.monto || 0) : (b.fi || '');
+                    var va = sortAttr === 'monto' ? Number(a.monto || 0) : (sortAttr === 'fc' ? (a.fc || '') : (a.fi || ''));
+                    var vb = sortAttr === 'monto' ? Number(b.monto || 0) : (sortAttr === 'fc' ? (b.fc || '') : (b.fi || ''));
                     if (va < vb) return sortDir === 'asc' ? -1 : 1;
                     if (va > vb) return sortDir === 'asc' ? 1 : -1;
                     return 0;
@@ -1831,6 +1845,9 @@
             h += '<tr class="reserva-row' + (llegaHoy ? ' row-today' : '') + '"' + (noVigente ? ' style="opacity: .65;"' : '') + '>';
             h += '<td class="rv-num"><span class="rv-idx">' + nGlobal + '</span></td>';
             h += '<td class="strong">#' + esc(r.codigo) + '</td>';
+            h += '<td class="text-nowrap"' + (r.fcx ? ' title="Sistema anterior: sin fecha de creación, se muestra la del primer pago"' : '') + '>'
+               + (r.fc ? fmtDMY(r.fc.slice(0, 10)) + '<div class="sub">' + (r.fcx ? 'pago · sist. ant.' : esc(r.fc.slice(11, 16))) + '</div>' : '<span class="sub">sist. anterior</span>')
+               + '</td>';
             h += '<td class="rv-ellip"><span class="strong" title="' + esc(r.umail) + '">' + esc(r.uname) + '</span>'
                + '<div class="sub">' + esc(r.umail) + (r.unid ? ' · C.C. ' + esc(r.unid) : '') + '</div></td>';
             h += '<td class="rv-ellip"><i class="bi bi-house-door me-1" style="font-size:7.5px;color:#c3ccd6;"></i>' + esc(r.inm) + '</td>';
@@ -1871,7 +1888,7 @@
             } else {
                 msg = 'No hay reservas registradas en el sistema.';
             }
-            return '<tr><td colspan="10" class="text-center py-3" style="font-size:8.5px;color:#b3bcc7;">' + msg + '</td></tr>';
+            return '<tr><td colspan="11" class="text-center py-3" style="font-size:8.5px;color:#b3bcc7;">' + msg + '</td></tr>';
         }
 
         var tbody   = document.getElementById('tbodyReservas');
@@ -1965,6 +1982,7 @@
                 rows += '<tr>'
                     + '<td>' + (i + 1) + '</td>'
                     + '<td>' + esc(r.codigo) + '</td>'
+                    + '<td>' + (r.fc ? fmtDMY(r.fc.slice(0, 10)) + (r.fcx ? ' (pago, sist. anterior)' : ' ' + esc(r.fc.slice(11, 16))) : '') + '</td>'
                     + '<td>' + esc(r.uname) + '</td>'
                     + '<td>' + esc(r.umail) + '</td>'
                     + '<td>' + esc(r.unid) + '</td>'
@@ -1985,14 +2003,14 @@
                 '.tot{font-weight:bold;background:#fafbfd;}' +
                 '</style></head><body>' +
                 '<table>' +
-                '<tr><td colspan="10" class="ttl">REPORTE DE RESERVAS · ' + esc(ctx) + '</td></tr>' +
-                '<tr><td colspan="10" class="meta">Exportado: ' + fExport + '</td></tr>' +
-                '<tr><td colspan="10" class="meta">' + esc(filtrosDesc.join(' · ')) + '</td></tr>' +
-                '<tr><td colspan="10"></td></tr>' +
-                '<tr><th>#</th><th>Código</th><th>Titular</th><th>Email</th><th>Cédula</th>' +
+                '<tr><td colspan="11" class="ttl">REPORTE DE RESERVAS · ' + esc(ctx) + '</td></tr>' +
+                '<tr><td colspan="11" class="meta">Exportado: ' + fExport + '</td></tr>' +
+                '<tr><td colspan="11" class="meta">' + esc(filtrosDesc.join(' · ')) + '</td></tr>' +
+                '<tr><td colspan="11"></td></tr>' +
+                '<tr><th>#</th><th>Código</th><th>Solicitud</th><th>Titular</th><th>Email</th><th>Cédula</th>' +
                 '<th>Inmueble</th><th>Check-in</th><th>Check-out</th><th>Estado</th><th>Monto</th></tr>' +
                 rows +
-                '<tr class="tot"><td colspan="9">TOTAL: ' + res.length + ' reserva(s)</td>' +
+                '<tr class="tot"><td colspan="10">TOTAL: ' + res.length + ' reserva(s)</td>' +
                 '<td style="mso-number-format:\'0.00\';">' + suma.toFixed(2) + '</td></tr>' +
                 '</table></body></html>';
             try {

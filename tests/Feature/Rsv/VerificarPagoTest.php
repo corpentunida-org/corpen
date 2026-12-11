@@ -137,8 +137,8 @@ class VerificarPagoTest extends TestCase
         $admin = User::factory()->create();
         $sinMw = $this->withoutMiddleware(RsvAutorizacion::class)->actingAs($admin);
 
-        // Eliminar (anular) un aprobado: bloqueado
-        $sinMw->deleteJson(route('rsv.transacciones.destroy', $tx->id), ['observacion' => 'x'])->assertStatus(422);
+        // Eliminar (anular) un aprobado: bloqueado (contabilidad no anula pagos)
+        $sinMw->deleteJson(route('rsv.transacciones.destroy', $tx->id), ['observacion' => 'x'])->assertStatus(403);
         // Editar no puede cambiarle el estado
         $sinMw->putJson(route('rsv.transacciones.update', $tx->id), ['estado_pago' => 'Rechazado'])->assertStatus(422);
         $this->assertSame('Aprobado', $tx->fresh()->estado_pago);
@@ -154,19 +154,40 @@ class VerificarPagoTest extends TestCase
             (string) HistorialEstado::where('id_rsv_reservas', $tx->id_rsv_reservas)->latest('id')->value('comentario'));
     }
 
-    public function test_anular_pendiente_exige_observacion(): void
+    /** Contabilidad no anula pagos (usa «Verificar»): sin permiso de configuración → 403. */
+    public function test_contabilidad_no_anula_pagos(): void
     {
         $tx = $this->crearPago($this->estado('pendien'));
-        $sinMw = $this->withoutMiddleware(RsvAutorizacion::class)->actingAs(User::factory()->create());
-        $sinMw->deleteJson(route('rsv.transacciones.destroy', $tx->id), [])->assertStatus(422)->assertJsonValidationErrors(['observacion']);
-        $sinMw->deleteJson(route('rsv.transacciones.destroy', $tx->id), ['observacion' => 'Pago duplicado'])->assertOk();
-        $this->assertSame('Anulado', TransaccionFinanciera::withTrashed()->find($tx->id)->estado_pago);
+        $this->withoutMiddleware(RsvAutorizacion::class)->actingAs(User::factory()->create())
+            ->deleteJson(route('rsv.transacciones.destroy', $tx->id), ['observacion' => 'Pago duplicado'])
+            ->assertStatus(403);
+        $this->assertSame('Pendiente', $tx->fresh()->estado_pago);
     }
 
     public function test_no_confirma_reserva_cancelada(): void
     {
         $tx = $this->crearPago($this->estado('cancel'));
         $this->verificar($tx, ['accion' => 'confirmar', 'observacion' => 'x'])->assertStatus(422);
+        $this->assertSame('Pendiente', $tx->fresh()->estado_pago);
+    }
+
+    /** «Editar» no aprueba ni rechaza (eso va por «Verificar»); solo devuelve a Pendiente. */
+    public function test_editar_no_aprueba_ni_rechaza(): void
+    {
+        $tx = $this->crearPago($this->estado('pendien'));
+        $editar = fn (array $d) => $this->withoutMiddleware(RsvAutorizacion::class)
+            ->actingAs(User::factory()->create())
+            ->putJson(route('rsv.transacciones.update', $tx->id), $d);
+
+        $editar(['estado_pago' => 'Aprobado'])->assertStatus(422);
+        $editar(['estado_pago' => 'Rechazado'])->assertStatus(422);
+        $this->assertSame('Pendiente', $tx->fresh()->estado_pago);
+
+        $editar(['referencia_externa' => 'REF-CORREGIDA'])->assertOk();
+        $this->assertSame('REF-CORREGIDA', $tx->fresh()->referencia_externa);
+
+        $tx->update(['estado_pago' => 'Rechazado']);
+        $editar(['estado_pago' => 'Pendiente'])->assertOk();
         $this->assertSame('Pendiente', $tx->fresh()->estado_pago);
     }
 }

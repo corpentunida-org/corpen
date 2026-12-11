@@ -125,7 +125,10 @@ class ClientePortalController extends Controller
 
                 [$fi, $ff] = $this->fechasDeReserva($r);
 
-                if ($fi && $ff && ($hoy->betweenIncluded($fi, $ff) || $fi->gte($hoy))) {
+                // Activa = en curso o por venir, y sin un estado que libere las fechas
+                // (Incumplida, Re asignada… además de las canceladas que ya se saltan arriba)
+                if ($fi && $ff && ($hoy->betweenIncluded($fi, $ff) || $fi->gte($hoy))
+                    && !\App\Models\Rsv\Status::liberaFechas($r)) {
                     $kpiActivas++;
                 }
                 if ($fi && $fi->gte($hoy) && (!$kpiProximo || $fi->lt($kpiProximo))) {

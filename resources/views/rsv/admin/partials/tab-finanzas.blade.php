@@ -402,6 +402,7 @@
                     </tr>
                 </thead>
                 <tbody id="tbodyTransacciones">
+                    @php $finQuienEstado = \App\Models\Rsv\TransaccionFinanciera::ultimoCambioDeEstado(method_exists($finTrx, 'items') ? $finTrx->items() : $finTrx); @endphp
                     @forelse($finTrx as $trx)
                         @php
                             [$estKey, $estColor, $estChip, $estLabel] = $finEstado($trx);
@@ -440,6 +441,9 @@
                                 <span class="chip {{ $estChip }}">
                                     <span class="st-dot" style="background: {{ $estColor }};"></span>{{ strtoupper($trx->estado_pago ?? $estLabel) }}
                                 </span>
+                                @if($estKey !== 'pendiente' && ($qe = $finQuienEstado[$trx->id] ?? null))
+                                    <div class="sub" title="Último cambio de estado">por {{ $qe['quien'] }}{{ $qe['fecha'] ? ' · ' . $qe['fecha']->format('d/m/Y H:i') : '' }}</div>
+                                @endif
                             </td>
 
                             <td class="num sub">

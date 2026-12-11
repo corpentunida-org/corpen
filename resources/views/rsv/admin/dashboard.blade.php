@@ -346,14 +346,13 @@
                                     <i class="bi bi-diagram-3-fill"></i> Verificación de Pago:
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#global-finanzas" id="finanzasSubTabs" role="tablist">
-                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#fin-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#fin-sub-transacciones" type="button" role="tab"><i class="bi bi-receipt me-1"></i> Transacciones</button></li>
+                                    {{-- Sin «Inicio»: era la misma tabla en solo lectura; sus totales están arriba de Transacciones --}}
+                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#fin-sub-transacciones" type="button" role="tab"><i class="bi bi-receipt me-1"></i> Transacciones</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#fin-sub-pasarelas" type="button" role="tab"><i class="bi bi-credit-card me-1"></i> Pasarelas</button></li>
                                 </ul>
                             </div>
                             <div class="tab-content p-3" id="finanzasSubContent">
-                                <div class="tab-pane fade show active" id="fin-sub-inicio" role="tabpanel">@include('rsv.admin.partials.tab-finanzas')</div>
-                                <div class="tab-pane fade" id="fin-sub-transacciones" role="tabpanel">@include('rsv.admin.partials.finanzas.transacciones')</div>
+                                <div class="tab-pane fade show active" id="fin-sub-transacciones" role="tabpanel">@include('rsv.admin.partials.finanzas.transacciones')</div>
                                 <div class="tab-pane fade" id="fin-sub-pasarelas" role="tabpanel">@include('rsv.admin.partials.finanzas.pasarela')</div>
                             </div>
                         </div>
@@ -699,14 +698,12 @@
                                     <i class="bi bi-diagram-3-fill"></i> Verificación de Pago:
                                 </div>
                                 <ul class="nav nav-pills sub-pills gap-1 mb-0 tab-memory-child" data-parent-tab="#finanzas" id="singleFinanzasSubTabs" role="tablist">
-                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#single-fin-sub-inicio" type="button" role="tab"><i class="bi bi-house-door me-1"></i> Inicio</button></li>
-                                    <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-fin-sub-transacciones" type="button" role="tab"><i class="bi bi-receipt me-1"></i> Transacciones</button></li>
+                                    <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#single-fin-sub-transacciones" type="button" role="tab"><i class="bi bi-receipt me-1"></i> Transacciones</button></li>
                                     <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#single-fin-sub-pasarelas" type="button" role="tab"><i class="bi bi-credit-card me-1"></i> Pasarelas</button></li>
                                 </ul>
                             </div>
                             <div class="tab-content p-3" id="singleFinanzasSubContent">
-                                <div class="tab-pane fade show active" id="single-fin-sub-inicio" role="tabpanel">@include('rsv.admin.partials.tab-finanzas', ['inmueble' => $inmueble])</div>
-                                <div class="tab-pane fade" id="single-fin-sub-transacciones" role="tabpanel">@include('rsv.admin.partials.finanzas.transacciones', ['inmueble' => $inmueble])</div>
+                                <div class="tab-pane fade show active" id="single-fin-sub-transacciones" role="tabpanel">@include('rsv.admin.partials.finanzas.transacciones', ['inmueble' => $inmueble])</div>
                                 <div class="tab-pane fade" id="single-fin-sub-pasarelas" role="tabpanel">@include('rsv.admin.partials.finanzas.pasarela', ['inmueble' => $inmueble])</div>
                             </div>
                         </div>
@@ -832,10 +829,9 @@
                 refreshCalendar: refrescarCalendariosVisibles
             };
 
-            // Pestañas padre que NO recuerdan la sub-pestaña: siempre abren en su primera (Inicio)
-            var SIEMPRE_INICIO = ['#global-reservas', '#reservas', '#global-inmuebles', '#inmuebles'];
+            // Todas las pestañas padre abren siempre en su primera sub-pestaña (Inicio; en Encuestas,
+            // Moderación). Solo los saltos con destino explícito (tarjetas KPI, ?tab=encuestas) eligen otra.
             function irAInicio(parentSel) {
-                if (SIEMPRE_INICIO.indexOf(parentSel) === -1) return false;
                 if (Date.now() < destinoExplicitoHasta) return true; // RsvAdmin.go ya eligió sub-pestaña
                 var primera = document.querySelector('.tab-memory-child[data-parent-tab="' + parentSel + '"] .nav-link');
                 if (primera) { showTabBySelector(primera.getAttribute('data-bs-target')); }
@@ -846,7 +842,7 @@
 
                 // 1. Guardar memoria de Pestaña Padre y restaurar su Sub-pestaña asociada
                 document.querySelectorAll('.tab-memory-parent .nav-link').forEach(function (tab) {
-                    // Clic sobre Reservas estando ya abierta: también vuelve a Inicio
+                    // Clic sobre la pestaña ya abierta: también vuelve a Inicio
                     tab.addEventListener('click', function () {
                         if (tab.classList.contains('active')) { irAInicio(tab.getAttribute('data-bs-target')); }
                     });
@@ -855,13 +851,7 @@
                         if (!targetParent) return;
                         localStorage.setItem(PARENT_KEY, targetParent);
 
-                        // Reservas siempre arranca en Inicio (categorías generales)
-                        if (irAInicio(targetParent)) return;
-
-                        var savedChild = localStorage.getItem(CHILD_PREFIX + targetParent);
-                        if (savedChild) {
-                            showTabBySelector(savedChild);
-                        }
+                        irAInicio(targetParent);
                     });
                 });
 
@@ -922,21 +912,8 @@
                         setTimeout(function () { dest.style.display = ''; dest.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 300);
                     }
                 } else if (savedParent && showTabBySelector(savedParent)) {
-                    var savedChild = localStorage.getItem(CHILD_PREFIX + savedParent);
-                    if (irAInicio(savedParent)) {
-                        // Reservas: Inicio
-                    } else if (savedChild) {
-                        showTabBySelector(savedChild);
-                    }
-                } else {
-                    var activeParentBtn = document.querySelector('.tab-memory-parent .nav-link.active');
-                    var defaultParent = activeParentBtn ? activeParentBtn.getAttribute('data-bs-target') : '';
-                    if (defaultParent) {
-                        var defaultSavedChild = localStorage.getItem(CHILD_PREFIX + defaultParent);
-                        if (defaultSavedChild) {
-                            showTabBySelector(defaultSavedChild);
-                        }
-                    }
+                    // Al recargar se vuelve a la última pestaña padre, en su Inicio
+                    irAInicio(savedParent);
                 }
             });
         })();
