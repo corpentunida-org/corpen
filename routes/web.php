@@ -1684,9 +1684,6 @@ Route::middleware(['auth'])
         // Tablero Principal
         Route::get('tablero', [TableroInventarioController::class, 'index'])->name('tablero');
 
-        // API para datos de gráficos (AJAX)
-        Route::get('tablero/data', [TableroInventarioController::class, 'getChartData'])->name('tablero.data');
-
         // ---------------------------------------------------
         // 2. GESTIÓN DE COMPRAS (Entradas)
         // ---------------------------------------------------
