@@ -5,6 +5,21 @@
  */
 return [
 
+    // Módulo Hospedador (control presencial de llegadas y salidas)
+    'hospedaje' => [
+        // Llegada anticipada con el apartamento libre: false = se permite con alerta;
+        // true = además exige que un administrador la autorice (ingreso excepcional).
+        'anticipado_requiere_autorizacion' => (bool) env('RSV_HOSPEDAJE_ANTICIPADO_AUTORIZACION', false),
+        // Hora desde la que se recibe al asociado el día de llegada (solo informativa en la ficha).
+        'hora_checkin' => env('RSV_HOSPEDAJE_HORA_CHECKIN', '15:00'),
+        // Hora límite de llegada (del día de llegada): antes de ella no se puede marcar «Incumplida».
+        'hora_limite_llegada' => env('RSV_HOSPEDAJE_HORA_LIMITE_LLEGADA', '23:59'),
+        'max_fotos'   => 10,
+        'max_foto_kb' => 5120,
+        // Formatos de foto aceptados (heic/heif: fotos de iPhone).
+        'foto_mimes'  => 'jpg,jpeg,png,webp,heic,heif',
+    ],
+
     'encuestas' => [
         // Días que tiene el asociado para responder desde que se envía
         'dias_vigencia' => (int) env('RSV_ENCUESTA_DIAS_VIGENCIA', 15),

@@ -40,6 +40,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Módulo Rsv: encuesta de satisfacción (solo el titular, una vez, después del check-out)
         \Illuminate\Support\Facades\Gate::policy(\App\Models\Rsv\Encuesta::class, \App\Policies\Rsv\EncuestaPolicy::class);
+        \Illuminate\Support\Facades\Gate::policy(\App\Models\Rsv\Reserva::class, \App\Policies\Rsv\ReservaPolicy::class);
 
         Blade::if('candirect', function ($permiso) {
             return Auth::check() && Auth::user()->getDirectPermissions()->pluck('name')->contains($permiso);

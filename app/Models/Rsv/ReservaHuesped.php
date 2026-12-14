@@ -20,10 +20,15 @@ class ReservaHuesped extends Model
         'tipo_documento',
         'numero_documento',
         'es_titular',
+        'parentesco',
+        'asistio',             // ingreso real: true presente, false ausente, NULL sin registrar
+        'agregado_en_ingreso', // no estaba registrado; lo agregó el hospedador al recibir
     ];
 
     protected $casts = [
         'es_titular' => 'boolean',
+        'asistio' => 'boolean',
+        'agregado_en_ingreso' => 'boolean',
     ];
 
     public function reserva(): BelongsTo

@@ -32,6 +32,7 @@ class CatalogoInmueble extends Model
         'tipo_inmueble_id',  // Relación lógica con el tipo de inmueble
         'responsable_user_id', // Recibe las alertas de encuestas (calificación baja / daños)
         'whatsapp_agentes',  // [{nombre, numero}] · el asociado elige con quién hablar por WhatsApp
+        'estado_operativo',  // NULL/disponible | por_limpiar (lo deja el hospedador al cerrar la estadía)
         // calificacion_promedio y total_resenas son caché: solo las escribe ResenaService
     ];
 
@@ -75,6 +76,19 @@ class CatalogoInmueble extends Model
     }
 
     /** Responsable del inmueble (alertas de encuestas). */
+    /** Asignaciones de hospedadores (todas: vigentes e históricas). */
+    public function asignacionesHospedadores(): HasMany
+    {
+        return $this->hasMany(InmuebleHospedador::class, 'id_rsv_catalogo_inmueble');
+    }
+
+    /** Hospedadores vigentes (hasta NULL). Puede haber varios a la vez. */
+    public function hospedadores(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(\App\Models\User::class, 'rsv_inmueble_hospedadores', 'id_rsv_catalogo_inmueble', 'id_user')
+            ->wherePivotNull('hasta')->withPivot(['id', 'desde'])->orderBy('name');
+    }
+
     public function responsable(): BelongsTo
     {
         return $this->belongsTo(\App\Models\User::class, 'responsable_user_id');
