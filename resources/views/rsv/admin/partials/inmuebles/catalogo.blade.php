@@ -53,6 +53,23 @@
         'errores'     => [],
     ];
 
+    // Hospedadores por inmueble (módulo Hospedador): una sola consulta para todas las tarjetas.
+    // Solo administración (rsv.hospedaje.autorizar) los ve y configura.
+    // hasTable: si el código se despliega antes de migrar, el catálogo sigue funcionando sin el bloque.
+    $hospConfig = !$soloLectura && \App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::HOSPEDAJE_AUTORIZAR)
+        && \Illuminate\Support\Facades\Schema::hasTable('rsv_inmueble_hospedadores');
+    $hospPorInm = collect();
+    $hospCandidatos = collect();
+    if ($hospConfig) {
+        $hospPorInm = \App\Models\Rsv\InmuebleHospedador::with('user:id,name,email')->vigentes()
+            ->whereIn('id_rsv_catalogo_inmueble', $itemsCol->pluck('id')->filter()->all() ?: [0])
+            ->orderBy('desde')->get()->groupBy('id_rsv_catalogo_inmueble');
+        // Candidatos: perfil hospedador. Se excluye a quien ya ve todos los inmuebles (administración).
+        $hospGlobales = \App\Services\Rsv\RsvAcceso::usuariosConPermiso(\App\Services\Rsv\RsvAcceso::HOSPEDAJE_AUTORIZAR)->pluck('id')->all();
+        $hospCandidatos = \App\Services\Rsv\RsvAcceso::usuariosConPermiso(\App\Services\Rsv\RsvAcceso::HOSPEDAJE_OPERAR)
+            ->reject(fn ($u) => in_array($u->id, $hospGlobales))->values();
+    }
+
     $rutaUpdateBase = \Illuminate\Support\Facades\Route::has('rsv.inmuebles.update')
         ? route('rsv.inmuebles.update', '__ID__')
         : url('/rsv/inmuebles/__ID__');
@@ -233,6 +250,17 @@
             color: #334155;
             border-color: #cbd5e1 !important;
         }
+        /* Hospedadores del inmueble (módulo Hospedador) */
+        .cat-hosp { background: #f8fafc; border: 1px solid #eef2f7; border-radius: 5px; padding: 5px 8px; }
+        .cat-hosp-lbl { font-size: 6.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; }
+        .cat-hosp-vacio { font-size: 8px; color: #b45309; }
+        .cat-hosp-chip { display: inline-flex; align-items: center; gap: 3px; font-size: 8.5px; font-weight: 600; color: #166534; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 1px 2px 1px 7px; }
+        .cat-hosp-x { border: 0; background: transparent; color: #b91c1c; font-size: 12px; line-height: 1; padding: 0 4px; cursor: pointer; }
+        .cat-hosp-add { font-size: 8.5px; font-weight: 600; color: #15803d; cursor: pointer; list-style: none; }
+        .cat-hosp-add::-webkit-details-marker { display: none; }
+        .cat-hosp-sel { font-size: 9px !important; padding: 2px 22px 2px 6px !important; min-height: 0 !important; height: 26px; }
+        .cat-hosp-btn { font-size: 9px !important; padding: 2px 10px !important; height: 26px; }
+
         /* WhatsApp de atención del inmueble: verde si tiene número propio, gris si usa el general */
         #catRoot .cat-btn-wa { color: #94a3b8; }
         #catRoot .cat-btn-wa.on { color: #16a34a; background: #f0fdf4; border-color: #bbf7d0 !important; }
@@ -548,6 +576,14 @@
                                         <span style="font-size: 11px; font-weight: 800; color: #7c3aed;">{{ $blqCount }}</span>
                                     </div>
                                 </div>
+                            @endif
+
+                            @if($hospConfig)
+                                @include('rsv.admin.partials.inmuebles._hospedadores', [
+                                    'prop' => $prop,
+                                    'hospAsignados' => $hospPorInm->get($prop->id, collect()),
+                                    'hospCandidatos' => $hospCandidatos,
+                                ])
                             @endif
 
                             {{-- Barra de acciones táctil --}}

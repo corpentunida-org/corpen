@@ -17,6 +17,7 @@ class HistorialEstado extends Model
         'id_rsv_statuses_anterior',
         'id_rsv_statuses_nuevo',
         'id_user',
+        'rol',        // rol con el que se hizo el cambio (hospedador, administrador, …)
         'comentario',
     ];
 

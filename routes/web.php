@@ -952,6 +952,24 @@ Route::middleware(['auth', 'rsv.autorizacion'])
         Route::post('resenas/{resena}/rechazar', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'rechazar'])->name('resenas.rechazar');
         Route::post('resenas/{resena}/responder', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'responder'])->name('resenas.responder');
         Route::post('novedades/{novedad}/estado', [\App\Http\Controllers\Rsv\EncuestaAdminController::class, 'novedadEstado'])->name('novedades.estado');
+        // Módulo Hospedador: llegadas y salidas de SUS inmuebles (rsv.hospedaje.operar) o de todos
+        // (rsv.hospedaje.autorizar). ReservaPolicy valida cada reserva; los pagos son solo lectura.
+        Route::prefix('hospedaje')->name('hospedaje.')->controller(\App\Http\Controllers\Rsv\HospedajeController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('reservas/{reserva}', 'show')->whereNumber('reserva')->name('show');
+            Route::post('reservas/{reserva}/ingreso', 'ingreso')->whereNumber('reserva')->name('ingreso');
+            // Verificación en vivo del documento del titular (responde solo sí/no; con límite de intentos)
+            Route::post('reservas/{reserva}/verificar-documento', 'verificarDocumento')->whereNumber('reserva')
+                ->middleware('throttle:30,1')->name('verificar-documento');
+            Route::post('reservas/{reserva}/salida', 'salida')->whereNumber('reserva')->name('salida');
+            Route::post('reservas/{reserva}/incumplida', 'incumplida')->whereNumber('reserva')->name('incumplida');
+            Route::post('reservas/{reserva}/notas', 'nota')->whereNumber('reserva')->name('nota');
+            Route::post('novedades', 'novedad')->name('novedad');
+            Route::get('foto', 'foto')->name('foto');
+            Route::post('hospedadores', 'asignar')->name('asignar');
+            Route::post('hospedadores/{asignacion}/retirar', 'retirar')->whereNumber('asignacion')->name('retirar');
+        });
+
         // Panel admin · Encuestas → Preguntas del cuestionario (escritura: rsv.encuestas.configurar)
         Route::post('encuestas/preguntas', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'store'])->name('encuestas.preguntas.store');
         Route::post('encuestas/preguntas/{pregunta}', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'update'])->whereNumber('pregunta')->name('encuestas.preguntas.update');

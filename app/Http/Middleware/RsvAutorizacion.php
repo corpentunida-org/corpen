@@ -58,6 +58,8 @@ class RsvAutorizacion
         'rsv.origen-reservas.'       => [[A::PANEL], [A::CONFIG]],
         'rsv.tipo-receptor.'         => [[A::PANEL], [A::CONFIG]],
         'rsv.audit-logs.'            => [[A::REPORTES_VER], [A::REPORTES_VER]],
+        // Hospedador: sus inmuebles (operar) o todos (autorizar); la reserva la valida ReservaPolicy
+        'rsv.hospedaje.'             => [[A::HOSPEDAJE_OPERAR, A::HOSPEDAJE_AUTORIZAR], [A::HOSPEDAJE_OPERAR, A::HOSPEDAJE_AUTORIZAR]],
     ];
 
     public function handle(Request $request, Closure $next): Response

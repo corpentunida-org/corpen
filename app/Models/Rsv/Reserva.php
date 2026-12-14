@@ -103,6 +103,27 @@ class Reserva extends Model
         return $this->hasMany(Novedad::class, 'id_rsv_reservas');
     }
 
+    /** Ingreso / salida reales (módulo Hospedador). */
+    public function estadia(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(Estadia::class, 'id_rsv_reservas');
+    }
+
+    /** Notas internas (no las ve el asociado). */
+    public function notas(): HasMany
+    {
+        return $this->hasMany(ReservaNota::class, 'id_rsv_reservas')->latest();
+    }
+
+    /**
+     * Solo reservas de inmuebles que el usuario tiene asignados HOY como hospedador.
+     * Es el filtro de seguridad del módulo Hospedador (no depende de la vista).
+     */
+    public function scopeDeHospedador(\Illuminate\Database\Eloquent\Builder $q, int $userId): \Illuminate\Database\Eloquent\Builder
+    {
+        return $q->whereIn('id_rsv_catalogo_inmueble', InmuebleHospedador::vigentes()->where('id_user', $userId)->select('id_rsv_catalogo_inmueble'));
+    }
+
     public function historialEstados(): HasMany
     {
         return $this->hasMany(HistorialEstado::class, 'id_rsv_reservas');

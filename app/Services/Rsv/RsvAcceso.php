@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 class RsvAcceso
 {
     // ── Permisos ──────────────────────────────────────────────────────────────
+    public const MENU               = 'menu.rsv';                 // muestra "RSV" en el menú lateral
     public const PANEL              = 'rsv.panel.acceder';        // entrar a /rsv/admin
     public const INMUEBLES          = 'rsv.inmuebles.gestionar';  // crear/editar inmuebles, tarifas, galería, bloqueos
     public const RESERVAS_VER       = 'rsv.reservas.ver';         // ver todas las reservas
@@ -37,24 +38,28 @@ class RsvAcceso
     public const ENCUESTAS_CONFIG   = 'rsv.encuestas.configurar'; // preguntas de la encuesta
     public const RESENAS_MODERAR    = 'rsv.resenas.moderar';      // aprobar / rechazar / responder reseñas
     public const NOVEDADES_GESTIONAR = 'rsv.novedades.gestionar'; // daños reportados (y alertas si el inmueble no tiene responsable)
+    // Hospedaje (control presencial de llegadas y salidas)
+    public const HOSPEDAJE_OPERAR    = 'rsv.hospedaje.operar';    // ingreso, salida, incumplida, notas y novedades de SUS inmuebles
+    public const HOSPEDAJE_AUTORIZAR = 'rsv.hospedaje.autorizar'; // todos los inmuebles, ingresos excepcionales y asignar hospedadores
 
     /** Roles del módulo → permisos. "Limitado" de la matriz se resuelve dejando fuera gestionar/cancelar. */
     public const ROLES = [
         'rsv.admin' => [
-            self::PANEL, self::INMUEBLES, self::RESERVAS_VER, self::RESERVAS_CREAR_OTRO, self::RESERVAS_GESTIONAR,
+            self::MENU, self::PANEL, self::INMUEBLES, self::RESERVAS_VER, self::RESERVAS_CREAR_OTRO, self::RESERVAS_GESTIONAR,
             self::RESERVAS_CANCELAR, self::RESERVAS_EXCEPCION, self::PAGOS_VALIDAR, self::FINANZAS_VER,
             self::SOPORTES_RESPONDER, self::REVIEWS_VER, self::REPORTES_VER, self::CONFIG,
             self::ENCUESTAS_VER, self::ENCUESTAS_CONFIG, self::RESENAS_MODERAR, self::NOVEDADES_GESTIONAR,
+            self::HOSPEDAJE_OPERAR, self::HOSPEDAJE_AUTORIZAR,
         ],
         'rsv.contabilidad' => [
-            self::PANEL, self::RESERVAS_VER, self::PAGOS_VALIDAR, self::FINANZAS_VER, self::REPORTES_VER,
+            self::MENU, self::PANEL, self::RESERVAS_VER, self::PAGOS_VALIDAR, self::FINANZAS_VER, self::REPORTES_VER,
         ],
         'rsv.soporte' => [
-            self::PANEL, self::RESERVAS_VER, self::RESERVAS_CREAR_OTRO, self::SOPORTES_RESPONDER, self::REVIEWS_VER,
+            self::MENU, self::PANEL, self::RESERVAS_VER, self::RESERVAS_CREAR_OTRO, self::SOPORTES_RESPONDER, self::REVIEWS_VER,
             self::ENCUESTAS_VER, self::RESENAS_MODERAR, self::NOVEDADES_GESTIONAR,
         ],
-        // Fase 2: verá solo los inmuebles asignados en rsv_usuario_inmueble. Por ahora sin permisos.
-        'rsv.hospedador' => [],
+        // Solo opera los inmuebles que tiene asignados (rsv_inmueble_hospedadores). No valida pagos.
+        'rsv.hospedador' => [self::MENU, self::HOSPEDAJE_OPERAR],
     ];
 
     /** ¿El usuario autenticado tiene ALGUNO de los permisos (directo o por rol)? */
@@ -111,6 +116,51 @@ class RsvAcceso
             $cache[$permiso] = $usuarios;
         }
         return $usuarios;
+    }
+
+    /** ¿Ve y opera el hospedaje de TODOS los inmuebles (administración)? */
+    public static function hospedajeGlobal(?User $user = null): bool
+    {
+        $user ??= Auth::user();
+        try {
+            return (bool) $user?->can(self::HOSPEDAJE_AUTORIZAR);
+        } catch (\Throwable $e) {
+            return false; // permiso aún no sembrado
+        }
+    }
+
+    /**
+     * Inmuebles que el usuario autenticado puede operar en Hospedaje: todos si es administración,
+     * si no los que tiene asignados hoy (hasta NULL). [] = ninguno.
+     *
+     * @return int[]
+     */
+    public static function inmueblesHospedaje(?User $user = null): array
+    {
+        $user ??= Auth::user();
+        if (!$user) {
+            return [];
+        }
+        if (self::hospedajeGlobal($user)) {
+            return \App\Models\Rsv\CatalogoInmueble::query()->pluck('id')->map(fn ($v) => (int) $v)->all();
+        }
+        return \App\Models\Rsv\InmuebleHospedador::vigentes()->where('id_user', $user->id)
+            ->pluck('id_rsv_catalogo_inmueble')->map(fn ($v) => (int) $v)->unique()->values()->all();
+    }
+
+    /** Rol que se guarda en historial y notas para el usuario autenticado. */
+    public static function rolHospedaje(): string
+    {
+        return self::hospedajeGlobal() ? 'administrador' : 'hospedador';
+    }
+
+    /**
+     * ¿El usuario autenticado es SOLO hospedador (opera hospedaje sin panel admin ni autorización)?
+     * Su portal es /rsv/hospedaje: no ve el Portal Asociado y el inicio lo lleva allí.
+     */
+    public static function esSoloHospedador(): bool
+    {
+        return self::puede(self::HOSPEDAJE_OPERAR) && !self::puede(self::PANEL, self::HOSPEDAJE_AUTORIZAR);
     }
 
     /** ¿La reserva es del usuario autenticado? */

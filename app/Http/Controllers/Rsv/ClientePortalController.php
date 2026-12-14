@@ -98,8 +98,13 @@ class ClientePortalController extends Controller
     // NIVEL 1: PORTAL PRINCIPAL (Carga completa inicial + KPIs)
     // =========================================================================
 
-    public function index(Request $request): View
+    public function index(Request $request): View|\Illuminate\Http\RedirectResponse
     {
+        // El perfil hospedador no reserva: su portal es el de hospedaje.
+        if (\App\Services\Rsv\RsvAcceso::esSoloHospedador()) {
+            return redirect()->route('rsv.hospedaje.index');
+        }
+
         $userId = Auth::id();
         $hoy    = Carbon::today()->startOfDay();
 

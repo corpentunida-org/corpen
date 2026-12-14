@@ -17,7 +17,12 @@ class IndexController extends Controller
                 ->where('actions.user_id', '=', Auth::id())
                 ->select('roles.*')
                 ->get();
-        
+
+        // Perfil hospedador (Rsv): su inicio es el Portal Hospedador.
+        if (\App\Services\Rsv\RsvAcceso::esSoloHospedador()) {
+            return redirect()->route('rsv.hospedaje.index');
+        }
+
         if ($roles->first()->name===('admin')) {
             return redirect()->route('admin.users.index');
         } elseif ($roles->first()->name===('exequial')) {
