@@ -125,6 +125,14 @@ class Empleado extends Model
         return $this->contratoActivo?->cargo_id;
     }
 
+    /** Área actual: la del cargo del contrato activo más reciente (null si no tiene). */
+    public function getAreaActualIdAttribute(): ?int
+    {
+        $cargoId = $this->cargo_id;
+
+        return $cargoId ? Cargo::whereKey($cargoId)->value('sgrh_area_id') : null;
+    }
+
     public function getSalarioAsignadoAttribute()
     {
         return $this->contratoActivo?->salario_contrato;
@@ -153,7 +161,7 @@ class Empleado extends Model
             return '';
         }
 
-        return trim("{$this->tercero->nom1} {$this->tercero->nom2} {$this->tercero->apl1} {$this->tercero->apl2}");
+        return trim(preg_replace('/\s+/', ' ', "{$this->tercero->nom1} {$this->tercero->nom2} {$this->tercero->apl1} {$this->tercero->apl2}"));
     }
 
     /**
@@ -241,6 +249,11 @@ class Empleado extends Model
     public function vacacionAjustes()
     {
         return $this->hasMany(VacacionSaldoAjuste::class, 'empleado_id')->latest();
+    }
+
+    public function permisoSolicitudes()
+    {
+        return $this->hasMany(PermisoSolicitud::class, 'empleado_id')->latest('fecha_inicio');
     }
 
     /**

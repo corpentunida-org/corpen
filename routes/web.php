@@ -92,6 +92,10 @@ use App\Http\Controllers\Sgrh\VacacionColectivaController as SgrhVacacionColecti
 use App\Http\Controllers\Sgrh\VacacionSolicitudController as SgrhVacacionSolicitudController;
 use App\Http\Controllers\Sgrh\VacacionCalendarioController as SgrhVacacionCalendarioController;
 use App\Http\Controllers\Sgrh\VacacionFestivoController as SgrhVacacionFestivoController;
+use App\Http\Controllers\Sgrh\PermisoTipoController as SgrhPermisoTipoController;
+use App\Http\Controllers\Sgrh\PermisoSolicitudController as SgrhPermisoSolicitudController;
+use App\Http\Controllers\Sgrh\PermisoTableroController as SgrhPermisoTableroController;
+use App\Http\Controllers\Sgrh\VacacionTableroController as SgrhVacacionTableroController;
 
 //ARCHIVO
 use App\Http\Controllers\Archivo\GdoCargoController;
@@ -2389,8 +2393,22 @@ Route::prefix('sgrh')
         // la migración 2026_08_31_210002_migrate_gdo_area_cargo_data_to_sgrh — gdo_area/
         // gdo_cargo siguen activos aparte, no quedan enlazados a estas tablas.
         // Sin 'show': el índice ya lista todo con acciones de editar/eliminar.
-        Route::resource('areas', SgrhAreaController::class)->except('show')->names('area')->parameters(['areas' => 'area']);
-        Route::resource('cargos', SgrhCargoController::class)->except('show')->names('cargo')->parameters(['cargos' => 'cargo']);
+        // Catálogos de estructura (Áreas, Cargos con su jefe inmediato/director, Tipos de
+        // contrato): solo con sgrh.catalogos.gestionar. Antes bastaba con iniciar sesión, y
+        // cualquier usuario podía cambiar la cadena de aprobación de vacaciones y permisos.
+        Route::middleware('can:sgrh.catalogos.gestionar')->group(function () {
+            Route::resource('areas', SgrhAreaController::class)->except('show')->names('area')->parameters(['areas' => 'area']);
+            // Jefe inmediato / director de cada cargo desde Excel. Antes del resource para que
+            // «importar-jefes» no se lea como {cargo}.
+            Route::controller(\App\Http\Controllers\Sgrh\ImportarJefesController::class)->group(function () {
+                Route::get('cargos/importar-jefes', 'form')->name('cargo.importar-jefes');
+                Route::get('cargos/importar-jefes/plantilla', 'plantilla')->name('cargo.importar-jefes.plantilla');
+                Route::post('cargos/importar-jefes', 'analizar')->name('cargo.importar-jefes.analizar');
+                Route::post('cargos/importar-jefes/confirmar', 'confirmar')->name('cargo.importar-jefes.confirmar');
+            });
+            Route::resource('cargos', SgrhCargoController::class)->except('show')->names('cargo')->parameters(['cargos' => 'cargo']);
+            Route::resource('tipos-contrato', SgrhTipoContratoController::class)->except('show')->names('tipo-contrato')->parameters(['tipos-contrato' => 'tipo_contrato']);
+        });
 
         // Gestión contractual: historial de contratos por colaborador + alertas de vencimiento
         // (30/60 días). Sin 'show': se edita o se consulta desde el índice/alertas/colaborador.
@@ -2428,7 +2446,6 @@ Route::prefix('sgrh')
             Route::delete('contratos/{contrato}', [SgrhContratoController::class, 'destroy'])->name('contrato.destroy');
             Route::delete('contrato-modificaciones/{modificacion}', [SgrhContratoController::class, 'destroyModificacion'])->name('contrato.modificacion.destroy');
         });
-        Route::resource('tipos-contrato', SgrhTipoContratoController::class)->except('show')->names('tipo-contrato')->parameters(['tipos-contrato' => 'tipo_contrato']);
 
         // Vacaciones: permisos por acción, mismo criterio que sgrh.contrato.*. El vínculo
         // usuario logueado -> Empleado se resuelve por correo (ver Empleado::getUserAttribute())
@@ -2440,6 +2457,14 @@ Route::prefix('sgrh')
             Route::post('vacaciones/politicas', [SgrhVacacionPoliticaController::class, 'store'])->name('vacacion.politica.store');
         });
 
+        // Saldo inicial por persona a una fecha de corte (crea ajustes). Antes de saldos/{empleado}.
+        Route::middleware(['can:sgrh.vacacion.saldo.index', 'can:sgrh.vacacion.ajuste.store'])
+            ->controller(\App\Http\Controllers\Sgrh\ImportarSaldosVacacionesController::class)->group(function () {
+                Route::get('vacaciones/saldos/importar', 'form')->name('vacacion.saldo.importar');
+                Route::get('vacaciones/saldos/importar/plantilla', 'plantilla')->name('vacacion.saldo.importar.plantilla');
+                Route::post('vacaciones/saldos/importar', 'analizar')->name('vacacion.saldo.importar.analizar');
+                Route::post('vacaciones/saldos/importar/confirmar', 'confirmar')->name('vacacion.saldo.importar.confirmar');
+            });
         Route::middleware('can:sgrh.vacacion.saldo.index')->group(function () {
             Route::get('vacaciones/saldos', [SgrhVacacionSaldoController::class, 'index'])->name('vacacion.saldo.index');
             Route::get('vacaciones/saldos/{empleado}', [SgrhVacacionSaldoController::class, 'show'])->name('vacacion.saldo.show');
@@ -2485,6 +2510,11 @@ Route::prefix('sgrh')
             Route::delete('vacaciones/solicitudes/{solicitud}', [SgrhVacacionSolicitudController::class, 'destroy'])->name('vacacion.solicitud.destroy');
         });
 
+        // Tablero de vacaciones: el controlador exige solicitud.index o saldo.index y limita el alcance.
+        Route::get('vacaciones/tablero', [SgrhVacacionTableroController::class, 'index'])->name('vacacion.tablero');
+        Route::get('vacaciones/tablero/pdf', [SgrhVacacionTableroController::class, 'pdf'])->name('vacacion.tablero.pdf');
+        Route::get('vacaciones/tablero/excel', [SgrhVacacionTableroController::class, 'excel'])->name('vacacion.tablero.excel');
+
         Route::middleware('can:sgrh.vacacion.calendario.index')->group(function () {
             Route::get('vacaciones/calendario', [SgrhVacacionCalendarioController::class, 'index'])->name('vacacion.calendario.index');
             Route::get('vacaciones/calendario/eventos', [SgrhVacacionCalendarioController::class, 'eventos'])->name('vacacion.calendario.eventos');
@@ -2509,6 +2539,39 @@ Route::prefix('sgrh')
         Route::middleware('can:sgrh.vacacion.festivo.destroy')->group(function () {
             Route::delete('vacaciones/festivos/{festivo}', [SgrhVacacionFestivoController::class, 'destroy'])->name('vacacion.festivo.destroy');
         });
+
+        // Permisos laborales (sgrh.permiso.*). Flujo: colaborador → jefe inmediato → Talento
+        // Humano (elige remunerado sí/no). El servicio PermisoLaboralService valida quién ve y
+        // quién resuelve cada solicitud; por eso show/soporte/rechazar solo exigen 'auth' aquí.
+        // Rutas fijas antes de {permiso}, mismo motivo que en vacaciones.
+        Route::middleware('can:sgrh.permiso.tipo.gestionar')->group(function () {
+            Route::get('permisos/tipos', [SgrhPermisoTipoController::class, 'index'])->name('permiso.tipo.index');
+            Route::post('permisos/tipos', [SgrhPermisoTipoController::class, 'store'])->name('permiso.tipo.store');
+            Route::put('permisos/tipos/{tipo}', [SgrhPermisoTipoController::class, 'update'])->name('permiso.tipo.update');
+            Route::delete('permisos/tipos/{tipo}', [SgrhPermisoTipoController::class, 'destroy'])->name('permiso.tipo.destroy');
+        });
+        Route::middleware('can:sgrh.permiso.solicitud.store')->group(function () {
+            Route::get('permisos/solicitar', [SgrhPermisoSolicitudController::class, 'create'])->name('permiso.solicitud.create');
+            Route::post('permisos', [SgrhPermisoSolicitudController::class, 'store'])->name('permiso.solicitud.store');
+        });
+        Route::middleware('can:sgrh.permiso.solicitud.index')->group(function () {
+            Route::get('permisos/mios', [SgrhPermisoSolicitudController::class, 'mis'])->name('permiso.solicitud.mis');
+        });
+        // Tablero: colaborador (lo suyo), jefe (su equipo) o Talento Humano (todo); el servicio
+        // limita el alcance. Requiere solicitud.index o permiso.th (se valida en el controlador).
+        Route::get('permisos/tablero', [SgrhPermisoTableroController::class, 'index'])->name('permiso.tablero');
+        Route::get('permisos/tablero/pdf', [SgrhPermisoTableroController::class, 'pdf'])->name('permiso.tablero.pdf');
+        Route::get('permisos/tablero/excel', [SgrhPermisoTableroController::class, 'excel'])->name('permiso.tablero.excel');
+        Route::get('permisos/bandeja', [SgrhPermisoSolicitudController::class, 'bandeja'])->name('permiso.solicitud.bandeja');
+        Route::get('permisos/{permiso}', [SgrhPermisoSolicitudController::class, 'show'])->whereNumber('permiso')->name('permiso.solicitud.show');
+        Route::put('permisos/{permiso}/cancelar', [SgrhPermisoSolicitudController::class, 'cancelar'])->whereNumber('permiso')->name('permiso.solicitud.cancelar');
+        Route::put('permisos/{permiso}/rechazar', [SgrhPermisoSolicitudController::class, 'rechazar'])->whereNumber('permiso')->name('permiso.solicitud.rechazar');
+        Route::get('permisos/{permiso}/soporte', [SgrhPermisoSolicitudController::class, 'verSoporte'])->whereNumber('permiso')->name('permiso.solicitud.soporte');
+        Route::post('permisos/{permiso}/soporte', [SgrhPermisoSolicitudController::class, 'adjuntarSoporte'])->whereNumber('permiso')->name('permiso.solicitud.soporte.store');
+        Route::put('permisos/{permiso}/aprobar-jefe', [SgrhPermisoSolicitudController::class, 'aprobarJefe'])->whereNumber('permiso')
+            ->middleware('can:sgrh.permiso.solicitud.resolver')->name('permiso.solicitud.aprobar-jefe');
+        Route::put('permisos/{permiso}/aprobar-th', [SgrhPermisoSolicitudController::class, 'aprobarTh'])->whereNumber('permiso')
+            ->middleware('can:sgrh.permiso.th')->name('permiso.solicitud.aprobar-th');
     });
 // FIN MÓDULO SGRH
 

@@ -23,13 +23,23 @@ class VacacionSaldoCalculador
      */
     public function diasCausados(Empleado $empleado, ?VacacionPolitica $politica = null): ?float
     {
-        $politica ??= VacacionPolitica::vigente();
-        $meses = $empleado->antiguedad_en_meses;
+        return $this->diasCausadosAl($empleado, now(), $politica);
+    }
 
-        if ($meses === null || $politica === null) {
+    /**
+     * Igual que diasCausados(), pero contando la antigüedad hasta $fecha (p. ej. la fecha de corte
+     * del saldo inicial importado). Antes del ingreso = 0 días.
+     */
+    public function diasCausadosAl(Empleado $empleado, \DateTimeInterface $fecha, ?VacacionPolitica $politica = null): ?float
+    {
+        $politica ??= VacacionPolitica::vigente();
+        $ingreso = $empleado->fecha_ingreso;
+
+        if ($ingreso === null || $politica === null) {
             return null;
         }
 
+        $meses = max(0, (int) \Illuminate\Support\Carbon::parse($ingreso)->diffInMonths($fecha));
         $dias = floor($meses * $politica->dias_por_anio / 12);
 
         if ($politica->max_dias_acumulables !== null) {

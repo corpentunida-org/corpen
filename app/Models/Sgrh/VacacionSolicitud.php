@@ -11,6 +11,7 @@ class VacacionSolicitud extends Model
 
     protected $fillable = [
         'empleado_id',
+        'area_id',
         'fecha_inicio',
         'fecha_fin',
         'dias_habiles',
@@ -33,6 +34,24 @@ class VacacionSolicitud extends Model
         'es_adelantada' => 'boolean',
         'fecha_resolucion' => 'datetime',
     ];
+
+    /** Guarda el área del colaborador al crear (también las generadas por vacaciones colectivas). */
+    protected static function booted(): void
+    {
+        static::creating(function (self $s) {
+            // Si el código llega antes que la migración 2026_12_16_100000, no se toca la columna.
+            static $tieneArea = null;
+            $tieneArea ??= \Illuminate\Support\Facades\Schema::hasColumn($s->getTable(), 'area_id');
+            if ($tieneArea) {
+                $s->area_id ??= $s->empleado?->area_actual_id;
+            }
+        });
+    }
+
+    public function area()
+    {
+        return $this->belongsTo(Area::class, 'area_id');
+    }
 
     public function empleado()
     {

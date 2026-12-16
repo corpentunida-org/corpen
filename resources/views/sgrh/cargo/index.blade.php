@@ -7,6 +7,11 @@
             <p class="text-muted mb-0">Catálogo de cargos de RR. HH.</p>
         </div>
         <div class="col-md-6 text-md-end mt-3 mt-md-0">
+            @can('sgrh.catalogos.gestionar')
+                <a href="{{ route('sgrh.cargo.importar-jefes') }}" class="btn btn-outline-primary me-2">
+                    <i class="bi bi-diagram-3"></i> Jefes inmediatos (Excel)
+                </a>
+            @endcan
             <a href="{{ route('sgrh.cargo.create') }}" class="btn btn-primary px-4">
                 <i class="bi bi-plus-circle"></i> Registrar cargo
             </a>
