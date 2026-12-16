@@ -5,6 +5,13 @@
             <h2 class="fw-bold text-dark mb-1">Saldos de vacaciones</h2>
             <p class="text-muted mb-0">Días causados menos tomados, más ajustes manuales — calculado en vivo con la política vigente.</p>
         </div>
+        @can('sgrh.vacacion.ajuste.store')
+            <div class="col-md-4 text-md-end mt-3 mt-md-0">
+                <a href="{{ route('sgrh.vacacion.saldo.importar') }}" class="btn btn-outline-primary">
+                    <i class="bi bi-file-earmark-arrow-up"></i> Saldo inicial (Excel)
+                </a>
+            </div>
+        @endcan
     </div>
 
     <div class="card mb-4">

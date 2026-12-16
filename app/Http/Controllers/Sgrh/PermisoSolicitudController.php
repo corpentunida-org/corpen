@@ -1,0 +1,212 @@
+<?php
+
+namespace App\Http\Controllers\Sgrh;
+
+use App\Http\Controllers\Controller;
+use App\Models\Sgrh\Empleado;
+use App\Models\Sgrh\PermisoSolicitud;
+use App\Models\Sgrh\PermisoTipo;
+use App\Services\Sgrh\PermisoLaboralService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
+
+/** Permisos laborales: autoservicio del colaborador, bandeja del jefe y de Talento Humano. */
+class PermisoSolicitudController extends Controller
+{
+    private const SOPORTE = ['file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'];
+
+    public function __construct(private PermisoLaboralService $servicio)
+    {
+    }
+
+    public function mis()
+    {
+        $empleado = $this->servicio->empleadoDe(Auth::user());
+        $solicitudes = $empleado
+            ? $empleado->permisoSolicitudes()->with('tipo')->paginate(20)
+            : null;
+
+        return view('sgrh.permiso.solicitud.mis', compact('empleado', 'solicitudes'));
+    }
+
+    public function create()
+    {
+        $user = Auth::user();
+        $empleado = $this->servicio->empleadoDe($user);
+        $esTh = $this->servicio->esTalentoHumano($user);
+        if (!$empleado && !$esTh) {
+            return redirect()->route('sgrh.permiso.solicitud.mis')
+                ->with('error', 'Tu cuenta no está vinculada a ningún colaborador (el correo de tu usuario no coincide con un correo corporativo). Contacta a Talento Humano.');
+        }
+
+        return view('sgrh.permiso.solicitud.create', [
+            'empleado' => $empleado,
+            'tipos' => PermisoTipo::activos()->get(),
+            'colaboradores' => $esTh
+                ? Empleado::with('tercero')->where('estado', 'activo')->get()->sortBy(fn ($e) => mb_strtolower($e->nombre_apellidos))->values()
+                : collect(),
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $user = Auth::user();
+        $datos = $request->validate([
+            'empleado_id' => ['nullable', 'integer'],
+            'permiso_tipo_id' => ['required', 'integer'],
+            'modalidad' => ['required', 'in:dias,horas'],
+            'fecha_inicio' => ['required', 'date'],
+            'fecha_fin' => ['nullable', 'date'],
+            'hora_inicio' => ['nullable', 'date_format:H:i'],
+            'hora_fin' => ['nullable', 'date_format:H:i'],
+            'motivo' => ['required', 'string', 'max:1000'],
+            // Obligatorio al enviar si el tipo lo exige (marca «Requiere soporte» del catálogo).
+            'soporte' => [
+                \Illuminate\Validation\Rule::requiredIf(fn () => (bool) PermisoTipo::whereKey((int) $request->input('permiso_tipo_id'))->value('requiere_soporte')),
+                'nullable', ...self::SOPORTE,
+            ],
+        ], [
+            'soporte.required' => 'Adjunta el soporte: este tipo de permiso lo exige.',
+        ], [
+            'permiso_tipo_id' => 'tipo de permiso', 'fecha_inicio' => 'fecha de inicio', 'fecha_fin' => 'fecha final',
+            'hora_inicio' => 'hora de inicio', 'hora_fin' => 'hora final',
+        ]);
+
+        // Solo Talento Humano registra a nombre de otro colaborador.
+        $empleado = (!empty($datos['empleado_id']) && $this->servicio->esTalentoHumano($user))
+            ? Empleado::where('estado', 'activo')->findOrFail($datos['empleado_id'])
+            : $this->servicio->empleadoDe($user);
+        if (!$empleado) {
+            return back()->withInput()->with('error', 'Tu cuenta no está vinculada a ningún colaborador. Contacta a Talento Humano.');
+        }
+
+        $s = $this->servicio->crear($empleado, [
+            'permiso_tipo_id' => (int) $datos['permiso_tipo_id'],
+            'por_horas' => $datos['modalidad'] === 'horas',
+            'fecha_inicio' => $datos['fecha_inicio'],
+            'fecha_fin' => $datos['fecha_fin'] ?? null,
+            'hora_inicio' => $datos['hora_inicio'] ?? null,
+            'hora_fin' => $datos['hora_fin'] ?? null,
+            'motivo' => $datos['motivo'],
+        ], $request->file('soporte'), $user);
+
+        $msg = $s->estado === 'pendiente_jefe' ? 'Permiso enviado a tu jefe inmediato.' : 'Permiso enviado a Talento Humano (el cargo no tiene jefe inmediato con usuario).';
+
+        return redirect()->route('sgrh.permiso.solicitud.show', $s)->with('success', $msg);
+    }
+
+    public function show(PermisoSolicitud $permiso)
+    {
+        $user = Auth::user();
+        abort_unless($this->servicio->puedeVer($user, $permiso), 403);
+        $permiso->load('empleado.tercero', 'empleado.contratoActivo.cargo', 'tipo', 'jefe', 'talentoHumano', 'creadoPor');
+        $propia = $this->servicio->esPropia($user, $permiso);
+
+        return view('sgrh.permiso.solicitud.show', [
+            'solicitud' => $permiso,
+            'puedeJefe' => $this->servicio->puedeResolverJefe($user, $permiso),
+            'puedeTh' => $this->servicio->puedeResolverTh($user, $permiso),
+            'puedeCancelar' => $propia && $permiso->estaPendiente(),
+            'puedeAdjuntar' => $permiso->estaPendiente() && ($propia || $this->servicio->esTalentoHumano($user)),
+            'aprobadorJefe' => $permiso->estado === 'pendiente_jefe' ? $this->servicio->aprobadorJefe($permiso->empleado) : null,
+        ]);
+    }
+
+    public function bandeja(Request $request)
+    {
+        $user = Auth::user();
+        $esTh = $this->servicio->esTalentoHumano($user);
+        abort_unless($esTh || $user->can(PermisoLaboralService::PERM_JEFE), 403);
+        $estado = $request->input('estado', $esTh ? 'pendiente_th' : 'pendiente_jefe');
+        $query = $this->servicio->visiblesPara($user)->with('empleado.tercero', 'tipo');
+        if ($estado === 'pendientes') {
+            $query->pendientes();
+        } elseif (isset(PermisoSolicitud::ESTADOS[$estado])) {
+            $query->where('estado', $estado);
+        }
+        if ($request->filled('tipo')) {
+            $query->where('permiso_tipo_id', (int) $request->tipo);
+        }
+        if ($request->filled('desde')) {
+            $query->where('fecha_fin', '>=', $request->date('desde'));
+        }
+        if ($request->filled('hasta')) {
+            $query->where('fecha_inicio', '<=', $request->date('hasta'));
+        }
+        $solicitudes = $query->orderByDesc('fecha_inicio')->orderByDesc('id')->paginate(25)->appends($request->query());
+
+        return view('sgrh.permiso.solicitud.bandeja', [
+            'solicitudes' => $solicitudes,
+            'estado' => $estado,
+            'esTh' => $esTh,
+            'tipos' => PermisoTipo::orderBy('nombre')->get(['id', 'nombre']),
+        ]);
+    }
+
+    public function aprobarJefe(Request $request, PermisoSolicitud $permiso)
+    {
+        $datos = $request->validate(['observacion' => ['nullable', 'string', 'max:1000']]);
+        if (!$this->servicio->aprobarJefe(Auth::user(), $permiso, $datos['observacion'] ?? null)) {
+            return back()->with('error', 'Este permiso ya había sido resuelto por otra persona.');
+        }
+
+        return back()->with('success', 'Permiso aprobado. Pasa a Talento Humano.');
+    }
+
+    public function aprobarTh(Request $request, PermisoSolicitud $permiso)
+    {
+        $datos = $request->validate([
+            'remunerado' => ['required', 'in:0,1'],
+            'observacion' => ['nullable', 'string', 'max:1000'],
+        ], ['remunerado.required' => 'Indica si el permiso es remunerado o no.']);
+        if (!$this->servicio->aprobarTh(Auth::user(), $permiso, $datos['remunerado'] === '1', $datos['observacion'] ?? null)) {
+            return back()->with('error', 'Este permiso ya había sido resuelto por otra persona.');
+        }
+
+        return back()->with('success', 'Permiso aprobado.');
+    }
+
+    public function rechazar(Request $request, PermisoSolicitud $permiso)
+    {
+        $datos = $request->validate(['motivo_rechazo' => ['required', 'string', 'max:1000']]);
+        if (!$this->servicio->rechazar(Auth::user(), $permiso, $datos['motivo_rechazo'])) {
+            return back()->with('error', 'Este permiso ya había sido resuelto.');
+        }
+
+        return back()->with('success', 'Permiso rechazado.');
+    }
+
+    public function cancelar(PermisoSolicitud $permiso)
+    {
+        if (!$this->servicio->cancelar(Auth::user(), $permiso)) {
+            return back()->with('error', 'Este permiso ya no se puede cancelar.');
+        }
+
+        return back()->with('success', 'Permiso cancelado.');
+    }
+
+    public function adjuntarSoporte(Request $request, PermisoSolicitud $permiso)
+    {
+        $user = Auth::user();
+        abort_unless($permiso->estaPendiente() && ($this->servicio->esPropia($user, $permiso) || $this->servicio->esTalentoHumano($user)), 403);
+        $request->validate(['soporte' => ['required', ...self::SOPORTE]]);
+        $this->servicio->guardarSoporte($permiso, $request->file('soporte'));
+
+        return back()->with('success', 'Soporte adjuntado.');
+    }
+
+    public function verSoporte(PermisoSolicitud $permiso)
+    {
+        abort_unless($this->servicio->puedeVer(Auth::user(), $permiso) && $permiso->soporte_ruta, 404);
+        $disco = Storage::disk($permiso->soporte_disco ?: 'local');
+        if ($permiso->soporte_disco === 's3') {
+            return redirect()->away($disco->temporaryUrl($permiso->soporte_ruta, now()->addMinutes(10)));
+        }
+        abort_unless($disco->exists($permiso->soporte_ruta), 404);
+
+        return response()->file($disco->path($permiso->soporte_ruta), [
+            'Content-Disposition' => 'inline; filename="' . addslashes($permiso->soporte_nombre ?: basename($permiso->soporte_ruta)) . '"',
+        ]);
+    }
+}

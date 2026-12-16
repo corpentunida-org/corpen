@@ -1,0 +1,385 @@
+<?php
+
+namespace App\Services\Sgrh;
+
+use App\Http\Controllers\AuditoriaController;
+use App\Mail\PermisoLaboralMail;
+use App\Models\Sgrh\Empleado;
+use App\Models\Sgrh\PermisoSolicitud;
+use App\Models\Sgrh\PermisoTipo;
+use App\Models\Sgrh\VacacionSolicitud;
+use App\Models\User;
+use App\Services\Rsv\RsvAcceso;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * SGRH · Permisos laborales. Reglas y flujo en un solo lugar (el controlador solo traduce HTTP):
+ *
+ * 1. El colaborador (o Talento Humano a su nombre) solicita por días completos o por horas.
+ * 2. Paso jefe: lo resuelve el jefe inmediato del cargo o el director del equipo extendido (misma
+ *    cadena que vacaciones, VacacionAprobadorResolver). Si el cargo no tiene un jefe con usuario
+ *    en la aplicación, la solicitud entra directo al paso 2.
+ * 3. Paso Talento Humano (permiso sgrh.permiso.th): aprueba eligiendo si es remunerado, con
+ *    observación opcional, o rechaza. No aprueba sin soporte si el tipo lo exige.
+ * Nadie resuelve su propia solicitud. Las actualizaciones de estado van con where(estado) para
+ * que dos aprobadores simultáneos no resuelvan dos veces.
+ */
+class PermisoLaboralService
+{
+    public const PERM_SOLICITAR = 'sgrh.permiso.solicitud.store';
+    public const PERM_VER = 'sgrh.permiso.solicitud.index';
+    public const PERM_JEFE = 'sgrh.permiso.solicitud.resolver';
+    public const PERM_TH = 'sgrh.permiso.th';
+    public const PERM_TIPOS = 'sgrh.permiso.tipo.gestionar';
+
+    /** Días hacia atrás que se aceptan (permisos que se registran después: incapacidad, calamidad). */
+    public const DIAS_ATRAS = 60;
+
+    /** Horario laboral en que se aceptan permisos por horas (HH:MM, 24 h). */
+    public const HORA_MIN = '06:00';
+    public const HORA_MAX = '20:00';
+
+    public function __construct(
+        private VacacionAprobadorResolver $resolver,
+        private VacacionValidador $validador,
+    ) {
+    }
+
+    // ── Quién puede qué ──────────────────────────────────────────────────────
+
+    public function empleadoDe(User $user): ?Empleado
+    {
+        return $this->resolver->empleadoDeUsuario($user);
+    }
+
+    public function esTalentoHumano(User $user): bool
+    {
+        return $this->puede($user, self::PERM_TH);
+    }
+
+    public function esPropia(User $user, PermisoSolicitud $s): bool
+    {
+        return $this->empleadoDe($user)?->id === $s->empleado_id;
+    }
+
+    /** 'jefe_inmediato' | 'director' si $user está en la cadena de mando del solicitante; null si no. */
+    public function rolDeJefe(User $user, PermisoSolicitud $s): ?string
+    {
+        $yo = $this->empleadoDe($user);
+        if (!$yo || $yo->id === $s->empleado_id) {
+            return null;
+        }
+        $jefe = $this->resolver->jefeInmediatoDe($s->empleado);
+        if ($jefe && $jefe->id === $yo->id) {
+            return 'jefe_inmediato';
+        }
+
+        return $this->resolver->equipoExtendidoDe($yo)->contains('id', $s->empleado_id) ? 'director' : null;
+    }
+
+    public function puedeResolverJefe(User $user, PermisoSolicitud $s): bool
+    {
+        return $s->estado === 'pendiente_jefe' && $this->puede($user, self::PERM_JEFE) && $this->rolDeJefe($user, $s) !== null;
+    }
+
+    public function puedeResolverTh(User $user, PermisoSolicitud $s): bool
+    {
+        return $s->estado === 'pendiente_th' && $this->esTalentoHumano($user) && !$this->esPropia($user, $s);
+    }
+
+    public function puedeVer(User $user, PermisoSolicitud $s): bool
+    {
+        return $this->esPropia($user, $s) || $this->esTalentoHumano($user) || $this->rolDeJefe($user, $s) !== null;
+    }
+
+    /** Bandeja: todas para Talento Humano; para un jefe, las de su equipo directo y extendido. */
+    public function visiblesPara(User $user): Builder
+    {
+        if ($this->esTalentoHumano($user)) {
+            return PermisoSolicitud::query();
+        }
+        $yo = $this->empleadoDe($user);
+        if (!$yo || !$this->puede($user, self::PERM_JEFE)) {
+            return PermisoSolicitud::whereRaw('1 = 0');
+        }
+        $ids = $this->resolver->equipoDirectoDe($yo)->pluck('id')
+            ->merge($this->resolver->equipoExtendidoDe($yo)->pluck('id'))
+            ->reject(fn ($id) => $id === $yo->id)->unique();
+
+        return PermisoSolicitud::whereIn('empleado_id', $ids);
+    }
+
+    /** Jefe (con usuario) que resolverá el paso 1: jefe inmediato o, si no tiene usuario, el director. */
+    public function aprobadorJefe(Empleado $empleado): ?User
+    {
+        foreach ([$this->resolver->jefeInmediatoDe($empleado), $this->resolver->directorDe($empleado)] as $jefe) {
+            if ($jefe && $jefe->id !== $empleado->id && ($u = $jefe->user) && !$u->bloqueado) {
+                return $u;
+            }
+        }
+
+        return null;
+    }
+
+    // ── Crear ────────────────────────────────────────────────────────────────
+
+    /**
+     * @param array{permiso_tipo_id:int, por_horas:bool, fecha_inicio:string, fecha_fin:?string, hora_inicio:?string, hora_fin:?string, motivo:string} $datos
+     */
+    public function crear(Empleado $empleado, array $datos, ?UploadedFile $soporte, User $creador): PermisoSolicitud
+    {
+        $tipo = PermisoTipo::where('activo', true)->find($datos['permiso_tipo_id']);
+        if (!$tipo) {
+            throw ValidationException::withMessages(['permiso_tipo_id' => 'El tipo de permiso no existe o está inactivo.']);
+        }
+        [$campos, $dias, $horas] = $this->validarFechas($empleado, $datos);
+
+        $aprobador = $this->aprobadorJefe($empleado);
+        $s = PermisoSolicitud::create($campos + [
+            'empleado_id' => $empleado->id,
+            'permiso_tipo_id' => $tipo->id,
+            'dias_habiles' => $dias,
+            'horas' => $horas,
+            'motivo' => trim($datos['motivo']),
+            'estado' => $aprobador ? 'pendiente_jefe' : 'pendiente_th',
+            'jefe_observacion' => $aprobador ? null : 'El cargo no tiene jefe inmediato con usuario en la aplicación: pasa directo a Talento Humano.',
+            'creado_por_user_id' => $creador->id,
+        ]);
+
+        if ($soporte) {
+            $this->guardarSoporte($s, $soporte);
+        }
+
+        $this->auditoria("Permiso laboral #{$s->id} ({$tipo->nombre}) solicitado para colaborador " . AuditoriaController::refColaborador($empleado->id) . " ({$s->fechas_texto})");
+        $s->estado === 'pendiente_jefe' ? $this->avisar($s, 'jefe', $aprobador) : $this->avisarTalentoHumano($s);
+
+        return $s;
+    }
+
+    /** @return array{0: array, 1: ?float, 2: ?float} campos de fecha/hora normalizados, días hábiles, horas */
+    private function validarFechas(Empleado $empleado, array $d, ?int $ignorarId = null): array
+    {
+        $inicio = Carbon::parse($d['fecha_inicio'])->startOfDay();
+        $fin = Carbon::parse($d['fecha_fin'] ?: $d['fecha_inicio'])->startOfDay();
+        $porHoras = (bool) $d['por_horas'];
+
+        if ($fin->lt($inicio)) {
+            throw ValidationException::withMessages(['fecha_fin' => 'La fecha final no puede ser anterior a la inicial.']);
+        }
+        if ($inicio->lt(today()->subDays(self::DIAS_ATRAS))) {
+            throw ValidationException::withMessages(['fecha_inicio' => 'Solo se pueden registrar permisos de hasta ' . self::DIAS_ATRAS . ' días atrás.']);
+        }
+        if ($fin->gt(today()->addYear())) {
+            throw ValidationException::withMessages(['fecha_fin' => 'La fecha final no puede ser de más de un año adelante.']);
+        }
+
+        $hIni = $hFin = null;
+        $horas = null;
+        if ($porHoras) {
+            if (empty($d['hora_inicio']) || empty($d['hora_fin'])) {
+                throw ValidationException::withMessages(['hora_inicio' => 'Indica la hora de inicio y la hora final.']);
+            }
+            $hIni = Carbon::createFromFormat('H:i', substr($d['hora_inicio'], 0, 5));
+            $hFin = Carbon::createFromFormat('H:i', substr($d['hora_fin'], 0, 5));
+            if ($hIni->format('H:i') < self::HORA_MIN || $hFin->format('H:i') > self::HORA_MAX || $hIni->format('H:i') > self::HORA_MAX) {
+                throw ValidationException::withMessages(['hora_inicio' => 'Las horas deben estar dentro del horario laboral: de '
+                    . PermisoSolicitud::horaTexto(self::HORA_MIN) . ' a ' . PermisoSolicitud::horaTexto(self::HORA_MAX) . '.']);
+            }
+            if ($inicio->equalTo($fin)) {
+                if ($hFin->lte($hIni)) {
+                    throw ValidationException::withMessages(['hora_fin' => 'La hora final debe ser posterior a la hora de inicio.']);
+                }
+                $horas = round($hIni->diffInMinutes($hFin) / 60, 2);
+            }
+            $hIni = $hIni->format('H:i:s');
+            $hFin = $hFin->format('H:i:s');
+        }
+
+        $dias = $this->validador->calcularDiasHabiles($inicio, $fin);
+        if (!$porHoras && $dias <= 0) {
+            throw ValidationException::withMessages(['fecha_inicio' => 'El rango elegido no tiene días hábiles (solo fin de semana o festivos).']);
+        }
+
+        // Cruces con otros permisos propios (pendientes o aprobados) y con vacaciones.
+        $otros = PermisoSolicitud::where('empleado_id', $empleado->id)
+            ->whereIn('estado', array_merge(PermisoSolicitud::PENDIENTES, ['aprobada']))
+            ->when($ignorarId, fn ($q) => $q->where('id', '!=', $ignorarId))
+            ->where('fecha_inicio', '<=', $fin)->where('fecha_fin', '>=', $inicio)->get();
+        foreach ($otros as $o) {
+            $ambosHorasMismoDia = $porHoras && $o->por_horas && $inicio->equalTo($fin)
+                && $o->fecha_inicio->equalTo($o->fecha_fin) && $o->fecha_inicio->equalTo($inicio);
+            if (!$ambosHorasMismoDia || ($hIni < $o->hora_fin && $hFin > $o->hora_inicio)) {
+                throw ValidationException::withMessages(['fecha_inicio' => "Ya tienes un permiso ({$o->estado_texto}) que se cruza con estas fechas: #{$o->id} del {$o->fechas_texto}."]);
+            }
+        }
+        $vac = VacacionSolicitud::where('empleado_id', $empleado->id)->whereIn('estado', ['pendiente', 'aprobada'])
+            ->solapaCon($inicio, $fin)->first();
+        if ($vac) {
+            throw ValidationException::withMessages(['fecha_inicio' => "Estas fechas se cruzan con tus vacaciones del {$vac->fecha_inicio->format('d/m/Y')} al {$vac->fecha_fin->format('d/m/Y')}."]);
+        }
+
+        return [
+            ['fecha_inicio' => $inicio->toDateString(), 'fecha_fin' => $fin->toDateString(), 'por_horas' => $porHoras, 'hora_inicio' => $hIni, 'hora_fin' => $hFin],
+            ($porHoras && $horas !== null) ? null : $dias,
+            $horas,
+        ];
+    }
+
+    // ── Soporte ──────────────────────────────────────────────────────────────
+
+    public static function disco(): string
+    {
+        return config('filesystems.disks.s3.bucket') ? 's3' : 'local';
+    }
+
+    public function guardarSoporte(PermisoSolicitud $s, UploadedFile $archivo): void
+    {
+        $disco = self::disco();
+        $ext = strtolower($archivo->getClientOriginalExtension() ?: $archivo->extension() ?: 'pdf');
+        $ruta = $archivo->storeAs("sgrh_permisos/{$s->id}", Str::uuid() . ".{$ext}", $disco);
+        if (!$ruta) {
+            Log::error('SGRH permiso: no se pudo guardar el soporte', ['solicitud' => $s->id, 'disco' => $disco]);
+            throw ValidationException::withMessages(['soporte' => 'No se pudo guardar el soporte en el servidor. Intenta de nuevo.']);
+        }
+        $anterior = $s->soporte_ruta ? [$s->soporte_disco, $s->soporte_ruta] : null;
+        $s->update(['soporte_ruta' => $ruta, 'soporte_nombre' => Str::limit($archivo->getClientOriginalName(), 250, ''), 'soporte_disco' => $disco]);
+        if ($anterior) {
+            try {
+                Storage::disk($anterior[0])->delete($anterior[1]);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+    }
+
+    // ── Resolver ─────────────────────────────────────────────────────────────
+
+    public function aprobarJefe(User $user, PermisoSolicitud $s, ?string $observacion): bool
+    {
+        $rol = $this->rolDeJefe($user, $s);
+        abort_unless($rol && $this->puede($user, self::PERM_JEFE), 403, 'No eres el jefe de este colaborador.');
+
+        $ok = PermisoSolicitud::whereKey($s->id)->where('estado', 'pendiente_jefe')->update([
+            'estado' => 'pendiente_th', 'jefe_user_id' => $user->id, 'jefe_rol' => $rol,
+            'jefe_fecha' => now(), 'jefe_observacion' => $this->limpio($observacion),
+        ]) > 0;
+        if ($ok) {
+            $s->refresh();
+            $this->auditoria("Permiso laboral #{$s->id} aprobado por el jefe (" . AuditoriaController::refUsuario($user->id) . ", {$rol}); pasa a Talento Humano");
+            $this->avisarTalentoHumano($s);
+        }
+
+        return $ok;
+    }
+
+    public function aprobarTh(User $user, PermisoSolicitud $s, bool $remunerado, ?string $observacion): bool
+    {
+        abort_unless($this->esTalentoHumano($user) && !$this->esPropia($user, $s), 403, 'Solo Talento Humano aprueba este paso, y no sus propias solicitudes.');
+        if ($s->tipo->requiere_soporte && !$s->soporte_ruta) {
+            throw ValidationException::withMessages(['soporte' => 'Este tipo de permiso exige soporte y la solicitud no lo tiene. Pide al colaborador que lo adjunte.']);
+        }
+
+        $ok = PermisoSolicitud::whereKey($s->id)->where('estado', 'pendiente_th')->update([
+            'estado' => 'aprobada', 'th_user_id' => $user->id, 'th_fecha' => now(),
+            'remunerado' => $remunerado, 'th_observacion' => $this->limpio($observacion),
+        ]) > 0;
+        if ($ok) {
+            $s->refresh();
+            $this->auditoria("Permiso laboral #{$s->id} aprobado por Talento Humano (" . AuditoriaController::refUsuario($user->id) . '), ' . ($remunerado ? 'remunerado' : 'no remunerado'));
+            $this->avisar($s, 'resuelta', $s->empleado->user);
+        }
+
+        return $ok;
+    }
+
+    public function rechazar(User $user, PermisoSolicitud $s, string $motivo): bool
+    {
+        if ($s->estado === 'pendiente_jefe') {
+            abort_unless($this->puedeResolverJefe($user, $s), 403, 'No eres el jefe de este colaborador.');
+            $paso = 'jefe';
+            $extra = ['jefe_user_id' => $user->id, 'jefe_rol' => $this->rolDeJefe($user, $s), 'jefe_fecha' => now()];
+        } elseif ($s->estado === 'pendiente_th') {
+            abort_unless($this->puedeResolverTh($user, $s), 403, 'Solo Talento Humano resuelve este paso.');
+            $paso = 'th';
+            $extra = ['th_user_id' => $user->id, 'th_fecha' => now()];
+        } else {
+            return false;
+        }
+
+        $ok = PermisoSolicitud::whereKey($s->id)->where('estado', $s->estado)->update($extra + [
+            'estado' => 'rechazada', 'rechazada_en' => $paso, 'motivo_rechazo' => $this->limpio($motivo),
+        ]) > 0;
+        if ($ok) {
+            $s->refresh();
+            $this->auditoria("Permiso laboral #{$s->id} rechazado por " . ($paso === 'jefe' ? 'el jefe' : 'Talento Humano') . ' (' . AuditoriaController::refUsuario($user->id) . "): {$motivo}");
+            $this->avisar($s, 'resuelta', $s->empleado->user);
+        }
+
+        return $ok;
+    }
+
+    public function cancelar(User $user, PermisoSolicitud $s): bool
+    {
+        abort_unless($this->esPropia($user, $s), 403);
+        $ok = PermisoSolicitud::whereKey($s->id)->whereIn('estado', PermisoSolicitud::PENDIENTES)->update(['estado' => 'cancelada']) > 0;
+        if ($ok) {
+            $this->auditoria("Permiso laboral #{$s->id} cancelado por el propio colaborador " . AuditoriaController::refColaborador($s->empleado_id));
+        }
+
+        return $ok;
+    }
+
+    // ── Avisos por correo (si falla el correo, la solicitud sigue en la bandeja) ──
+
+    private function avisarTalentoHumano(PermisoSolicitud $s): void
+    {
+        $solicitanteUserId = $s->empleado->user?->id;
+        RsvAcceso::usuariosConPermiso(self::PERM_TH, false)
+            ->reject(fn (User $u) => $u->bloqueado || $u->id === $solicitanteUserId)
+            ->each(fn (User $u) => $this->avisar($s, 'th', $u));
+    }
+
+    private function avisar(PermisoSolicitud $s, string $paso, ?User $destino): void
+    {
+        if (!$destino?->email) {
+            return;
+        }
+        try {
+            Mail::to($destino->email)->send(new PermisoLaboralMail($s->fresh(['empleado.tercero', 'tipo']), $paso));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function puede(User $user, string $permiso): bool
+    {
+        try {
+            return $user->can($permiso);
+        } catch (\Throwable $e) {
+            return false;   // permiso aún no sembrado
+        }
+    }
+
+    private function limpio(?string $texto): ?string
+    {
+        $t = trim(preg_replace('/\s+/u', ' ', (string) $texto));
+
+        return $t === '' ? null : mb_substr($t, 0, 1000);
+    }
+
+    private function auditoria(string $accion): void
+    {
+        try {
+            app(AuditoriaController::class)->create($accion, 'SGRH');
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+}

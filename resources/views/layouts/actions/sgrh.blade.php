@@ -20,6 +20,7 @@
                 Terceros (maestro)
             </a>
         </li>
+        @can('sgrh.catalogos.gestionar')
         <li class="nxl-item {{ request()->routeIs('sgrh.area.*') ? 'active' : '' }}">
             <a class="nxl-link" href="{{ route('sgrh.area.index') }}">
                 <span class="nxl-micon"><i class="bi bi-diagram-3"></i></span>
@@ -32,6 +33,7 @@
                 Cargos
             </a>
         </li>
+        @endcan
         @can('sgrh.contrato.index')
             <li class="nxl-item {{ request()->routeIs('sgrh.contrato.*') ? 'active' : '' }}">
                 <a class="nxl-link" href="{{ route('sgrh.contrato.index') }}">
@@ -40,12 +42,14 @@
                 </a>
             </li>
         @endcan
+        @can('sgrh.catalogos.gestionar')
         <li class="nxl-item {{ request()->routeIs('sgrh.tipo-contrato.*') ? 'active' : '' }}">
             <a class="nxl-link" href="{{ route('sgrh.tipo-contrato.index') }}">
                 <span class="nxl-micon"><i class="bi bi-tags"></i></span>
                 Tipos de contrato
             </a>
         </li>
+        @endcan
         @can('sgrh.vacacion.solicitud.index')
             <li class="nxl-item {{ request()->routeIs('sgrh.vacacion.solicitud.mis') ? 'active' : '' }}">
                 <a class="nxl-link" href="{{ route('sgrh.vacacion.solicitud.mis') }}">
@@ -60,6 +64,46 @@
                 </a>
             </li>
         @endcan
+        @can('sgrh.permiso.solicitud.index')
+            <li class="nxl-item {{ request()->routeIs('sgrh.permiso.solicitud.mis') || request()->routeIs('sgrh.permiso.solicitud.create') ? 'active' : '' }}">
+                <a class="nxl-link" href="{{ route('sgrh.permiso.solicitud.mis') }}">
+                    <span class="nxl-micon"><i class="bi bi-door-open"></i></span>
+                    Mis permisos
+                </a>
+            </li>
+        @endcan
+        @canany(['sgrh.permiso.solicitud.index', 'sgrh.permiso.th'])
+            <li class="nxl-item {{ request()->routeIs('sgrh.permiso.tablero') ? 'active' : '' }}">
+                <a class="nxl-link" href="{{ route('sgrh.permiso.tablero') }}">
+                    <span class="nxl-micon"><i class="bi bi-bar-chart-line"></i></span>
+                    Tablero de permisos
+                </a>
+            </li>
+        @endcanany
+        @canany(['sgrh.permiso.solicitud.resolver', 'sgrh.permiso.th'])
+            <li class="nxl-item {{ request()->routeIs('sgrh.permiso.solicitud.bandeja') || request()->routeIs('sgrh.permiso.solicitud.show') ? 'active' : '' }}">
+                <a class="nxl-link" href="{{ route('sgrh.permiso.solicitud.bandeja') }}">
+                    <span class="nxl-micon"><i class="bi bi-clipboard-check"></i></span>
+                    Aprobar permisos
+                </a>
+            </li>
+        @endcanany
+        @can('sgrh.permiso.tipo.gestionar')
+            <li class="nxl-item {{ request()->routeIs('sgrh.permiso.tipo.*') ? 'active' : '' }}">
+                <a class="nxl-link" href="{{ route('sgrh.permiso.tipo.index') }}">
+                    <span class="nxl-micon"><i class="bi bi-list-check"></i></span>
+                    Tipos de permiso
+                </a>
+            </li>
+        @endcan
+        @canany(['sgrh.vacacion.solicitud.index', 'sgrh.vacacion.saldo.index'])
+            <li class="nxl-item {{ request()->routeIs('sgrh.vacacion.tablero*') ? 'active' : '' }}">
+                <a class="nxl-link" href="{{ route('sgrh.vacacion.tablero') }}">
+                    <span class="nxl-micon"><i class="bi bi-bar-chart"></i></span>
+                    Tablero de vacaciones
+                </a>
+            </li>
+        @endcanany
         @can('sgrh.vacacion.calendario.index')
             <li class="nxl-item {{ request()->routeIs('sgrh.vacacion.calendario.*') ? 'active' : '' }}">
                 <a class="nxl-link" href="{{ route('sgrh.vacacion.calendario.index') }}">
