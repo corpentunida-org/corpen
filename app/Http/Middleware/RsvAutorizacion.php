@@ -54,6 +54,9 @@ class RsvAutorizacion
         'rsv.statuses.'              => [[A::PANEL], [A::CONFIG]],
         'rsv.soporte-motivos.'       => [[A::PANEL], [A::CONFIG]],
         'rsv.inmuebles-indicadores'  => [[A::PANEL], [A::PANEL]],
+        // Informe de ocupación: todos los inmuebles con ingresos (ocupacion.ver) o solo los asignados,
+        // sin ingresos (hospedador). El alcance lo aplica OcupacionController.
+        'rsv.ocupacion.'             => [[A::OCUPACION_VER, A::HOSPEDAJE_OPERAR, A::HOSPEDAJE_AUTORIZAR], [A::OCUPACION_VER]],
         'rsv.soporte-solicitudes.'   => [[A::SOPORTES_RESPONDER], [A::SOPORTES_RESPONDER]],
         'rsv.origen-reservas.'       => [[A::PANEL], [A::CONFIG]],
         'rsv.tipo-receptor.'         => [[A::PANEL], [A::CONFIG]],

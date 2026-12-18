@@ -625,6 +625,7 @@
                                                     data-name="{{ $prop->name }}"
                                                     data-tipo="{{ $prop->tipo_inmueble_id ?? '' }}"
                                                     data-city="{{ $prop->city ?? '' }}"
+                                                    data-propiedad="{{ optional($prop->propiedad)->nombre ?? '' }}"
                                                     data-ubicacion="{{ $prop->ubicacion ?? '' }}"
                                                     data-capacidad="{{ $prop->capacidad_maxima ?? 6 }}"
                                                     data-whatsapp="{{ json_encode($prop->agentesWhatsappPropios()) }}"
@@ -783,6 +784,7 @@
                             <div class="col-12 col-sm-6">
                                 <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Ciudad <span class="text-danger">*</span></label>
                                 <input type="text" class="form-control form-control-sm shadow-none border" name="city" placeholder="Ej. Santa Marta" required style="font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px; padding: 4px 8px;">
+                                @include('rsv.admin.partials.inmuebles._campo_propiedad', ['propId' => 'catNewPropiedad', 'propValor' => ''])
                             </div>
                             <div class="col-12 col-sm-6">
                                 <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Dirección / Ubicación</label>
@@ -887,6 +889,7 @@
                             <div class="col-12 col-sm-6">
                                 <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Ciudad</label>
                                 <input type="text" class="form-control form-control-sm shadow-none border" name="city" id="catQeCity" style="font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px; padding: 4px 8px;">
+                                @include('rsv.admin.partials.inmuebles._campo_propiedad', ['propId' => 'catQePropiedad', 'propValor' => ''])
                             </div>
                             <div class="col-12 col-sm-6">
                                 <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Dirección</label>
@@ -977,6 +980,7 @@
                             <div class="col-12 col-sm-6">
                                 <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Ciudad</label>
                                 <input type="text" class="form-control form-control-sm shadow-none border" name="city" value="{{ old('city', $inmueble->city) }}" style="font-size: 9.5px; color: #334155; border-color: #e9eef4 !important; border-radius: 4px; padding: 4px 8px;">
+                                @include('rsv.admin.partials.inmuebles._campo_propiedad', ['propId' => 'catEdPropiedad-' . $inmueble->id, 'propValor' => old('propiedad', optional($inmueble->propiedad)->nombre)])
                             </div>
                             <div class="col-12 col-sm-6">
                                 <label class="d-block" style="font-size: 7.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; margin-bottom: 2px;">Dirección</label>
@@ -1400,6 +1404,7 @@
                 var iName = document.getElementById('catQeName'); if (iName) iName.value = name;
                 var iTipo = document.getElementById('catQeTipo'); if (iTipo) iTipo.value = tipo;
                 var iCity = document.getElementById('catQeCity'); if (iCity) iCity.value = city;
+                var iProp = document.getElementById('catQePropiedad'); if (iProp) iProp.value = qeBtn.getAttribute('data-propiedad') || '';
                 var iUbic = document.getElementById('catQeUbicacion'); if (iUbic) iUbic.value = ubic;
                 var iCap  = document.getElementById('catQeCapacidad'); if (iCap) iCap.value = cap;
                 var waLista = [];

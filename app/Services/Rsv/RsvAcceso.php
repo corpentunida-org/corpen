@@ -41,6 +41,8 @@ class RsvAcceso
     // Hospedaje (control presencial de llegadas y salidas)
     public const HOSPEDAJE_OPERAR    = 'rsv.hospedaje.operar';    // ingreso, salida, incumplida, notas y novedades de SUS inmuebles
     public const HOSPEDAJE_AUTORIZAR = 'rsv.hospedaje.autorizar'; // todos los inmuebles, ingresos excepcionales y asignar hospedadores
+    // Informes
+    public const OCUPACION_VER       = 'rsv.ocupacion.ver';       // informe de ocupación de TODOS los inmuebles, con ingresos
 
     /** Roles del módulo → permisos. "Limitado" de la matriz se resuelve dejando fuera gestionar/cancelar. */
     public const ROLES = [
@@ -49,10 +51,10 @@ class RsvAcceso
             self::RESERVAS_CANCELAR, self::RESERVAS_EXCEPCION, self::PAGOS_VALIDAR, self::FINANZAS_VER,
             self::SOPORTES_RESPONDER, self::REVIEWS_VER, self::REPORTES_VER, self::CONFIG,
             self::ENCUESTAS_VER, self::ENCUESTAS_CONFIG, self::RESENAS_MODERAR, self::NOVEDADES_GESTIONAR,
-            self::HOSPEDAJE_OPERAR, self::HOSPEDAJE_AUTORIZAR,
+            self::HOSPEDAJE_OPERAR, self::HOSPEDAJE_AUTORIZAR, self::OCUPACION_VER,
         ],
         'rsv.contabilidad' => [
-            self::MENU, self::PANEL, self::RESERVAS_VER, self::PAGOS_VALIDAR, self::FINANZAS_VER, self::REPORTES_VER,
+            self::MENU, self::PANEL, self::RESERVAS_VER, self::PAGOS_VALIDAR, self::FINANZAS_VER, self::REPORTES_VER, self::OCUPACION_VER,
         ],
         'rsv.soporte' => [
             self::MENU, self::PANEL, self::RESERVAS_VER, self::RESERVAS_CREAR_OTRO, self::SOPORTES_RESPONDER, self::REVIEWS_VER,

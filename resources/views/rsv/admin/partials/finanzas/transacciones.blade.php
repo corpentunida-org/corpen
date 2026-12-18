@@ -987,7 +987,7 @@
                                 <input type="hidden" name="accion" value="confirmar">
                                 <div class="modal-body p-3">
                                     <div class="st-warn mb-2 d-none ps-err-general"></div>
-                                    <p class="mb-2" style="font-size: 9px;">Si el soporte coincide con el registro del pago, presiona <b>Confirmar reserva</b>.</p>
+                                    <p class="mb-2" style="font-size: 9px;">Si el soporte coincide con el registro del pago, presiona <b>Confirmar reserva</b>. Si es una membresía o cortesía sin cobro, usa <b>Confirmar con valor cero</b>.</p>
 
                                     <table class="trx-verif-tabla mb-2">
                                         <tr><th>Inmueble</th><td>{{ optional($vRes->inmueble)->name ?? '—' }}</td></tr>
@@ -1079,6 +1079,13 @@
                                             title="{{ $vRevision ? 'Ya se pidió una vez para esta reserva' : 'Correo al asociado para que revise el comprobante · 3 días hábiles más · una sola vez' }}"
                                             @disabled($vRevision || $vCerrada)>
                                         <i class="bi bi-envelope-exclamation"></i> Pedir revisión (+3 días)
+                                    </button>
+                                    <button type="submit" class="btn btn-sm py-1 px-2 js-trx-accion" data-accion="confirmar_cero"
+                                            data-valor="{{ number_format($vTotal, 0, ',', '.') }}" data-pago="{{ number_format((float) $trx->monto, 0, ',', '.') }}"
+                                            style="font-size: 10.5px; background: #f0fdf4; color: #3d7a5c; border: 1px solid #bbf7d0; font-weight: 700;"
+                                            title="Membresías o cortesías: confirma sin cobro; el valor de la reserva y de este pago quedan en $0 y no suman en los ingresos del inmueble"
+                                            @disabled($vCerrada)>
+                                        <i class="bi bi-gift"></i> {{ $vPend ? 'Confirmar con valor cero' : 'Aprobar con valor cero' }}
                                     </button>
                                     <button type="submit" class="btn btn-sm py-1 px-2 js-trx-accion" data-accion="confirmar"
                                             style="font-size: 10.5px; background: #3d7a5c; color: #fff; font-weight: 700;" @disabled($vCerrada)>
@@ -1862,6 +1869,14 @@
                 return;
             }
             if (acc === 'revision' && !confirm('Se enviará un correo al asociado pidiéndole revisar el comprobante, con 3 días hábiles para cargar uno correcto.\n\nEsto solo se puede hacer UNA vez por reserva. ¿Continuar?')) {
+                e.preventDefault();
+                return;
+            }
+            if (acc === 'confirmar_cero' && !confirm('Confirmar con valor cero (membresía o cortesía):\n\n'
+                    + '• El valor de la reserva ($' + (btnAcc.getAttribute('data-valor') || '0') + ') y el de este pago ($'
+                    + (btnAcc.getAttribute('data-pago') || '0') + ') quedan en $0.\n'
+                    + '• No suma en los ingresos del inmueble.\n'
+                    + '• Los valores originales quedan en el historial de la reserva.\n\n¿Continuar?')) {
                 e.preventDefault();
                 return;
             }
