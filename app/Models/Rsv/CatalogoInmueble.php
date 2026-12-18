@@ -33,6 +33,7 @@ class CatalogoInmueble extends Model
         'responsable_user_id', // Recibe las alertas de encuestas (calificación baja / daños)
         'whatsapp_agentes',  // [{nombre, numero}] · el asociado elige con quién hablar por WhatsApp
         'estado_operativo',  // NULL/disponible | por_limpiar (lo deja el hospedador al cerrar la estadía)
+        'id_rsv_propiedad',  // Propiedad que agrupa apartamentos (rsv_propiedades); NULL = se agrupa por ciudad
         // calificacion_promedio y total_resenas son caché: solo las escribe ResenaService
     ];
 
@@ -87,6 +88,12 @@ class CatalogoInmueble extends Model
     {
         return $this->belongsToMany(\App\Models\User::class, 'rsv_inmueble_hospedadores', 'id_rsv_catalogo_inmueble', 'id_user')
             ->wherePivotNull('hasta')->withPivot(['id', 'desde'])->orderBy('name');
+    }
+
+    /** Propiedad (edificio / sede) a la que pertenece el apartamento; puede no tener. */
+    public function propiedad(): BelongsTo
+    {
+        return $this->belongsTo(Propiedad::class, 'id_rsv_propiedad');
     }
 
     public function responsable(): BelongsTo

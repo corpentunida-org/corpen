@@ -13,7 +13,14 @@
     @endphp
 
     <div class="hs-wrap">
-        <h5 class="fw-bold mb-2"><i class="bi bi-door-open me-1"></i> {{ $global ? 'Hospedaje (llegadas y salidas)' : 'Portal Hospedador' }}</h5>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h5 class="fw-bold mb-0"><i class="bi bi-door-open me-1"></i> {{ $global ? 'Hospedaje (llegadas y salidas)' : 'Portal Hospedador' }}</h5>
+            @unless ($inmuebles->isEmpty())
+                <a href="{{ route('rsv.ocupacion.index', $inmId ? ['inmuebles' => [$inmId]] : []) }}" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-graph-up"></i> Informe de ocupación
+                </a>
+            @endunless
+        </div>
 
         @if ($inmuebles->isEmpty())
             <div class="alert alert-warning">No tienes inmuebles asignados como hospedador. Pide a administración que te asigne.</div>

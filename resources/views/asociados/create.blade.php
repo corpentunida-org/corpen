@@ -269,6 +269,7 @@
                                     <input type="email" name="correo_pastor" id="correo_pastor" class="form-control border-start-0 @error('correo_pastor') is-invalid @enderror" value="{{ old('correo_pastor') }}" placeholder="ejemplo@dominio.com">
                                     @error('correo_pastor') <div class="invalid-feedback">{{ $message }}</div> @enderror
                                 </div>
+                                <div class="form-text small"><i class="fas fa-info-circle"></i> Si el asociado ya tiene cuenta en la aplicación, este será también su correo de inicio de sesión.</div>
                             </div>
 
                             <div class="col-md-4">

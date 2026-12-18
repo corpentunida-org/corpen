@@ -974,6 +974,13 @@ Route::middleware(['auth', 'rsv.autorizacion'])
             Route::post('hospedadores/{asignacion}/retirar', 'retirar')->whereNumber('asignacion')->name('retirar');
         });
 
+        // Informe de ocupación (admin: todo con ingresos · hospedador: sus inmuebles, sin ingresos)
+        Route::prefix('ocupacion')->name('ocupacion.')->controller(\App\Http\Controllers\Rsv\OcupacionController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('excel', 'excel')->name('excel');
+            Route::get('pdf', 'pdf')->name('pdf');
+        });
+
         // Panel admin · Encuestas → Preguntas del cuestionario (escritura: rsv.encuestas.configurar)
         Route::post('encuestas/preguntas', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'store'])->name('encuestas.preguntas.store');
         Route::post('encuestas/preguntas/{pregunta}', [\App\Http\Controllers\Rsv\EncuestaPreguntaController::class, 'update'])->whereNumber('pregunta')->name('encuestas.preguntas.update');

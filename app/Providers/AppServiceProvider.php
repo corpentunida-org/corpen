@@ -34,6 +34,9 @@ class AppServiceProvider extends ServiceProvider
             return MaeTerceros::where('cod_ter', $value)->firstOrFail();
         });
 
+        // Rsv · informe de ocupación: la caché se invalida cuando cambia una reserva, pago, bloqueo…
+        \App\Services\Rsv\Ocupacion\OcupacionService::registrarInvalidacion();
+
         // Módulo Calidad (gestión documental): policies explícitas.
         \Illuminate\Support\Facades\Gate::policy(\App\Models\Calidad\Documento::class, \App\Policies\Calidad\DocumentoPolicy::class);
         \Illuminate\Support\Facades\Gate::policy(\App\Models\Calidad\Carpeta::class, \App\Policies\Calidad\CarpetaPolicy::class);

@@ -97,6 +97,47 @@ class VerificarPagoTest extends TestCase
         $this->assertStringContainsString('Verificado con el extracto', $h->comentario);
     }
 
+    /** Membresías/cortesías: confirma con reserva y pago en $0 (no suman ingresos); el valor original queda en el historial. */
+    public function test_confirmar_con_valor_cero(): void
+    {
+        Mail::fake();
+        $conf = $this->estado('confirm');
+        $tx = $this->crearPago($this->estado('pendien'));
+
+        $this->verificar($tx, ['accion' => 'confirmar_cero', 'observacion' => 'Membresía anual', 'notificar' => 1])
+            ->assertOk()->assertJson(['success' => true]);
+
+        $tx = $tx->fresh();
+        $this->assertSame('Aprobado', $tx->estado_pago);
+        $this->assertSame(0.0, (float) $tx->monto);
+        $reserva = $tx->reserva->fresh();
+        $this->assertSame($conf, (int) $reserva->id_rsv_statuses);
+        $this->assertSame(0.0, (float) $reserva->monto_total);
+        $h = (string) HistorialEstado::where('id_rsv_reservas', $reserva->id)->latest('id')->value('comentario');
+        $this->assertStringContainsString('valor cero', $h);
+        $this->assertStringContainsString('$300.000', $h);
+        $this->assertStringContainsString('Membresía anual', $h);
+        Mail::assertSent(\App\Mail\ReservaInmueble::class, 1);
+    }
+
+    public function test_valor_cero_se_niega_si_hay_otro_pago_aprobado_con_valor(): void
+    {
+        $tx = $this->crearPago($this->estado('pendien'));
+        DB::statement('SET FOREIGN_KEY_CHECKS=0');
+        try {
+            TransaccionFinanciera::create([
+                'id_rsv_reservas' => $tx->id_rsv_reservas, 'monto' => 100000, 'moneda' => 'COP', 'id_rsv_pasarela' => 999999,
+                'metodo_pago' => 'Transferencia', 'estado_pago' => 'Aprobado',
+            ]);
+        } finally {
+            DB::statement('SET FOREIGN_KEY_CHECKS=1');
+        }
+
+        $this->verificar($tx, ['accion' => 'confirmar_cero', 'observacion' => 'x'])->assertStatus(422);
+        $this->assertSame('Pendiente', $tx->fresh()->estado_pago);
+        $this->assertSame(300000.0, (float) $tx->reserva->fresh()->monto_total);
+    }
+
     public function test_rechazar_deja_reserva_pendiente(): void
     {
         Mail::fake();

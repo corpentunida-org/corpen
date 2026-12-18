@@ -41,6 +41,8 @@ class StoreCatalogoInmuebleRequest extends FormRequest
         return [
             'name'             => ['required', 'string', 'max:255'],
             'city'             => ['required', 'string', 'max:255'],
+            // Propiedad (edificio / sede) por nombre: se crea si no existe. 'sometimes': la edición rápida puede no enviarla
+            'propiedad'        => ['sometimes', 'nullable', 'string', 'max:150'],
             'ubicacion'        => ['nullable', 'string', 'max:500'],
             'capacidad_maxima' => ['required', 'integer', 'min:1'],
             'tipo_inmueble_id' => ['nullable', 'integer', 'exists:rsv_tipo_inmueble,id'],

@@ -9,6 +9,7 @@ use App\Models\Maestras\MaeDistritos;
 use App\Models\Maestras\MaeCongregacion;
 use App\Models\Demografia\Ciudad;
 use App\Http\Requests\StoreMaeAsociadoRequest;
+use App\Services\Asociado\CorreoAsociado;
 use App\Exports\Asociado\AsociadosExport;
 use App\Imports\Asociado\AsociadosImport;
 use Maatwebsite\Excel\Facades\Excel;
@@ -114,17 +115,24 @@ class MaeAsociadoController extends Controller
             $validated['validado_archivo'] = (int) $request->boolean('validado_archivo');
             $validated['estado']           = $request->input('estado', 'Activo');
 
+            if ($msg = CorreoAsociado::conflicto($validated['cedula'] ?? null, $validated['correo_pastor'] ?? null)) {
+                return back()->withInput()->withErrors(['correo_pastor' => $msg]);
+            }
+
             $asociado = new MaeAsociado($validated);
             $asociado->aplicarSimetriaEstados();
 
-            DB::transaction(function () use ($asociado) {
+            $cuentaActualizada = false;
+            DB::transaction(function () use ($asociado, &$cuentaActualizada) {
                 if (!$asociado->save()) {
                     throw new \RuntimeException('No se pudo guardar el expediente del asociado.');
                 }
+                $cuentaActualizada = CorreoAsociado::desdeExpediente($asociado);
             });
 
             return redirect()->route('asociados.maestro.index')
-                ->with('success', 'Expediente del asociado creado correctamente.');
+                ->with('success', 'Expediente del asociado creado correctamente.'
+                    . ($cuentaActualizada ? ' También se actualizó el correo con el que inicia sesión en la aplicación.' : ''));
 
         } catch (\Exception $e) {
             Log::error('Error creando asociado: ' . $e->getMessage());
@@ -177,14 +185,24 @@ class MaeAsociadoController extends Controller
         $validated['cargado_ecm']      = (int) $request->boolean('cargado_ecm');
         $validated['validado_archivo'] = (int) $request->boolean('validado_archivo');
 
+        // El correo del expediente también es el de inicio de sesión del asociado (CorreoAsociado):
+        // si otra cuenta ya lo tiene, se avisa aquí en vez de guardar a medias.
+        $correoCambia = CorreoAsociado::normalizar($validated['correo_pastor'] ?? null) !== CorreoAsociado::normalizar($maeAsociado->correo_pastor);
+        if ($correoCambia && ($msg = CorreoAsociado::conflicto($validated['cedula'] ?? $maeAsociado->cedula, $validated['correo_pastor'] ?? null))) {
+            return back()->withInput()->withErrors(['correo_pastor' => $msg]);
+        }
+
+        $cuentaActualizada = false;
         try {
-            DB::transaction(function () use ($maeAsociado, $validated) {
+            DB::transaction(function () use ($maeAsociado, $validated, &$cuentaActualizada) {
                 $maeAsociado->fill($validated);
                 $maeAsociado->aplicarSimetriaEstados();
 
                 if (!$maeAsociado->save()) {
                     throw new \RuntimeException('No se pudo guardar el expediente del asociado.');
                 }
+
+                $cuentaActualizada = CorreoAsociado::desdeExpediente($maeAsociado);
             });
         } catch (\Exception $e) {
             Log::error('Error actualizando asociado y sincronizando tercero: ' . $e->getMessage(), [
@@ -196,7 +214,8 @@ class MaeAsociadoController extends Controller
         }
 
         return redirect()->route('asociados.maestro.index')
-            ->with('success', 'Expediente del asociado actualizado correctamente.');
+            ->with('success', 'Expediente del asociado actualizado correctamente.'
+                . ($cuentaActualizada ? ' También se actualizó el correo con el que inicia sesión en la aplicación.' : ''));
     }
 
     /**

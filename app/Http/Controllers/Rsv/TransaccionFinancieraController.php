@@ -339,7 +339,7 @@ class TransaccionFinancieraController extends Controller
     public function verificar(Request $request, string $id): JsonResponse
     {
         $datos = $request->validate([
-            'accion'      => 'required|in:confirmar,rechazar,revision',
+            'accion'      => 'required|in:confirmar,confirmar_cero,rechazar,revision',
             'observacion' => 'required|string|max:500',
             'notificar'   => 'nullable|boolean',
         ], [
@@ -357,7 +357,11 @@ class TransaccionFinancieraController extends Controller
         }
 
         $reserva    = $tx->reserva;
-        $confirmar  = $datos['accion'] === 'confirmar';
+        // «Confirmar con valor cero» (membresías, cortesías): la reserva se confirma pero el valor de la
+        // reserva y el de este pago quedan en $0, para no sumar en los ingresos por inmueble. Los valores
+        // originales quedan en el historial.
+        $cero       = $datos['accion'] === 'confirmar_cero';
+        $confirmar  = $datos['accion'] === 'confirmar' || $cero;
         $notificar  = $request->boolean('notificar');
         $obs        = trim($datos['observacion']);
         $estadoRes  = mb_strtolower((string) optional($reserva->status)->name);
@@ -374,25 +378,48 @@ class TransaccionFinancieraController extends Controller
             ], 422);
         }
 
+        if ($cero) {
+            // Otro pago ya aprobado con valor contradice una reserva sin costo: primero se anula ese pago.
+            $otroAprobado = TransaccionFinanciera::where('id_rsv_reservas', $reserva->id)
+                ->where('id', '!=', $tx->id)
+                ->whereRaw("LOWER(TRIM(estado_pago)) IN ('aprobado', 'completado', 'pagado', 'ok')")
+                ->where('monto', '>', 0)
+                ->exists();
+            if ($otroAprobado) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'La reserva ya tiene otro pago aprobado con valor. Anúlalo antes de confirmarla con valor cero.',
+                ], 422);
+            }
+        }
+
         $idConfirmada = $confirmar && str_contains($estadoRes, 'pendien')
             ? \App\Models\Rsv\Status::whereRaw('LOWER(name) LIKE ?', ['%confirm%'])->value('id')
             : null;
 
+        $fmtPesos = fn ($v) => '$' . number_format((float) $v, 0, ',', '.');
+        $comentario = $cero
+            ? 'Confirmada con valor cero (TX #' . $tx->id . '; antes: valor reserva ' . $fmtPesos($reserva->monto_total)
+                . ', pago ' . $fmtPesos($tx->monto) . '): ' . $obs
+            : ($confirmar ? 'Pago verificado' : 'Soporte de pago rechazado')
+                . ' (TX #' . $tx->id . ', ' . $fmtPesos($tx->monto) . '): ' . $obs;
+
         try {
-            DB::transaction(function () use ($tx, $reserva, $confirmar, $obs, $idConfirmada) {
-                $tx->update(['estado_pago' => $confirmar ? 'Aprobado' : 'Rechazado']);
+            DB::transaction(function () use ($tx, $reserva, $confirmar, $cero, $comentario, $idConfirmada) {
+                $tx->update(['estado_pago' => $confirmar ? 'Aprobado' : 'Rechazado'] + ($cero ? ['monto' => 0] : []));
 
                 $anterior = $reserva->id_rsv_statuses;
-                if ($idConfirmada) {
-                    $reserva->update(['id_rsv_statuses' => $idConfirmada]);
+                $cambiosReserva = ($idConfirmada ? ['id_rsv_statuses' => $idConfirmada] : [])
+                    + ($cero ? ['monto_total' => 0] : []);
+                if ($cambiosReserva) {
+                    $reserva->update($cambiosReserva);
                 }
                 \App\Models\Rsv\HistorialEstado::create([
                     'id_rsv_reservas'          => $reserva->id,
                     'id_rsv_statuses_anterior' => $anterior,
                     'id_rsv_statuses_nuevo'    => $idConfirmada ?: $anterior,
                     'id_user'                  => auth()->id() ?? $reserva->id_user,
-                    'comentario'               => ($confirmar ? 'Pago verificado' : 'Soporte de pago rechazado')
-                        . ' (TX #' . $tx->id . ', $' . number_format((float) $tx->monto, 0, ',', '.') . '): ' . $obs,
+                    'comentario'               => $comentario,
                 ]);
             });
         } catch (Throwable $e) {
@@ -407,13 +434,15 @@ class TransaccionFinancieraController extends Controller
         $reserva->refresh()->load(['status', 'user', 'inmueble']);
         if ($notificar) {
             $confirmar
-                ? $this->notificarPagoVerificado($tx, $reserva, $obs)
+                ? $this->notificarPagoVerificado($tx, $reserva, $obs, $cero)
                 : $this->notificarSoporteRechazado($tx->fresh(['reserva']), $obs);
         }
 
-        $msg = $confirmar
+        $msg = $cero
+            ? 'Reserva ' . $reserva->codigo_reserva . ' ' . ($idConfirmada ? 'confirmada' : 'aprobada') . ' con valor cero: no suma en los ingresos.'
+            : ($confirmar
             ? ($idConfirmada ? 'Pago aprobado y reserva ' . $reserva->codigo_reserva . ' confirmada.' : 'Pago aprobado. La reserva sigue en estado ' . (optional($reserva->status)->name ?: '—') . '.')
-            : 'Soporte rechazado. El asociado debe subir un nuevo comprobante.';
+            : 'Soporte rechazado. El asociado debe subir un nuevo comprobante.');
 
         return response()->json([
             'success' => true,
@@ -494,7 +523,7 @@ class TransaccionFinancieraController extends Controller
      * Correo al asociado: su pago fue verificado (y la reserva confirmada, si aplica).
      * Un fallo del correo solo se registra; no revierte la verificación.
      */
-    private function notificarPagoVerificado(TransaccionFinanciera $tx, $reserva, string $obs): void
+    private function notificarPagoVerificado(TransaccionFinanciera $tx, $reserva, string $obs, bool $cero = false): void
     {
         try {
             $user = $reserva->user;
@@ -505,7 +534,9 @@ class TransaccionFinancieraController extends Controller
             $fmt = fn ($f) => $f ? \Illuminate\Support\Carbon::parse($f)->locale('es')->translatedFormat('l j \d\e F \d\e Y') : '—';
             $confirmada = str_contains(mb_strtolower((string) optional($reserva->status)->name), 'confirm');
 
-            $texto = 'Verificamos su pago por <strong>$' . number_format((float) $tx->monto, 0, ',', '.') . ' COP</strong> '
+            $texto = ($cero
+                    ? 'Revisamos la solicitud '
+                    : 'Verificamos su pago por <strong>$' . number_format((float) $tx->monto, 0, ',', '.') . ' COP</strong> ')
                 . 'para la reserva <strong>' . e($reserva->codigo_reserva) . '</strong> en <strong>' . e(optional($reserva->inmueble)->name ?? 'el inmueble') . '</strong>'
                 . ($confirmada ? ' y su reserva quedó <strong>CONFIRMADA</strong>.' : '.') . '<br><br>'
                 . '<strong>Llegada:</strong> ' . e($fmt($reserva->fecha_inicio)) . '<br>'

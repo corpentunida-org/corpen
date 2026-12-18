@@ -268,6 +268,14 @@
                                 <span class="badge bg-light text-secondary border ms-1">{{ $tabAuditoria ?? 0 }}</span>
                             </button>
                         </li>
+                        @if (\App\Services\Rsv\RsvAcceso::puede(\App\Services\Rsv\RsvAcceso::OCUPACION_VER))
+                            <li class="nav-item">
+                                {{-- Página aparte (informe con filtros, Excel y PDF) --}}
+                                <a class="nav-link" href="{{ route('rsv.ocupacion.index') }}">
+                                    <i class="bi bi-graph-up me-1"></i> Ocupación <i class="bi bi-box-arrow-up-right small ms-1"></i>
+                                </a>
+                            </li>
+                        @endif
                     </ul>
                 </div>
 

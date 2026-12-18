@@ -108,6 +108,19 @@ class CatalogoInmuebleController extends Controller
         }
     }
 
+    /**
+     * El formulario envía la propiedad por nombre: se cambia por su id (la crea si no existe en esa
+     * ciudad). Si el formulario no la envía, no se toca la que tenga el inmueble.
+     */
+    private function conPropiedad(array $datos): array
+    {
+        if (array_key_exists('propiedad', $datos)) {
+            $datos['id_rsv_propiedad'] = \App\Models\Rsv\Propiedad::resolver($datos['propiedad'], $datos['city'] ?? null);
+        }
+        unset($datos['propiedad']);
+        return $datos;
+    }
+
     public function create(): JsonResponse
     {
         return response()->json(['message' => 'Método no soportado en la API.'], 405);
@@ -119,7 +132,7 @@ class CatalogoInmuebleController extends Controller
             $validatedData = $request->validated();
 
             DB::transaction(function () use ($validatedData) {
-                CatalogoInmueble::create($validatedData);
+                CatalogoInmueble::create($this->conPropiedad($validatedData));
             });
 
             if ($request->wantsJson() || $request->ajax()) {
@@ -237,7 +250,7 @@ class CatalogoInmuebleController extends Controller
             $validatedData = $request->validated();
 
             DB::transaction(function () use ($inmueble, $validatedData) {
-                $inmueble->update($validatedData);
+                $inmueble->update($this->conPropiedad($validatedData));
             });
 
             if ($request->wantsJson() || $request->ajax()) {
