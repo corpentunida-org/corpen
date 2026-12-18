@@ -362,8 +362,15 @@ class UserController extends Controller
             $update['debe_cambiar_password'] = $request->boolean('forzar_cambio_password');
         }
 
+        $correoAnterior = $user->email;
         $user->update($update);
-        $this->auditoria('Se actualizó el usuario (asociado) ' . \App\Http\Controllers\AuditoriaController::refUsuario($user));
+        $this->auditoria('Se actualizó el usuario (asociado) ' . \App\Http\Controllers\AuditoriaController::refUsuario($user)
+            . ($user->wasChanged('email') ? ' · correo antes: ' . $correoAnterior : ''));
+
+        // El mismo correo queda en el expediente de Gestión de asociados y en Terceros.
+        if ($user->wasChanged('email')) {
+            \App\Services\Asociado\CorreoAsociado::desdeUsuario($user);
+        }
 
         $this->sincronizarRolesYPermisos($request, $user);
 

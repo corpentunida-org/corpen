@@ -36,6 +36,11 @@ class UpdateUserProfileInformation implements UpdatesUserProfileInformation
                 'email' => $input['email'],
             ])->save();
         }
+
+        // Si es un asociado, el correo nuevo también queda en su expediente y en Terceros.
+        if ($user->wasChanged('email')) {
+            \App\Services\Asociado\CorreoAsociado::desdeUsuario($user);
+        }
     }
 
     /**
