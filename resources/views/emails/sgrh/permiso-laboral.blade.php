@@ -6,6 +6,9 @@
     @elseif ($paso === 'recibida')
         <h2 style="color: #1976d2;">Solicitud de permiso recibida</h2>
         <p>Registramos tu solicitud de permiso <strong>#{{ $s->id }}</strong>. {{ $s->estado === 'pendiente_jefe' ? 'Queda pendiente de la aprobación de tu jefe y luego de Talento Humano.' : 'Queda pendiente de la aprobación de Talento Humano.' }} Te avisaremos por correo cuando se resuelva.</p>
+    @elseif ($paso === 'cancelada')
+        <h2 style="color: #616161;">Permiso cancelado</h2>
+        <p><strong>{{ $s->empleado->nombre_completo }}</strong> canceló su permiso <strong>#{{ $s->id }}</strong>{{ $s->canceladaTrasAprobar() ? ', que ya estaba aprobado' : '' }}. No contará como ausencia{{ $s->canceladaTrasAprobar() ? '' : ' y ya no requiere tu aprobación' }}.</p>
     @elseif ($paso === 'th')
         <h2 style="color: #1976d2;">Permiso pendiente de Talento Humano</h2>
         <p>El permiso de <strong>{{ $s->empleado->nombre_completo }}</strong> espera la aprobación de Talento Humano.</p>
@@ -24,13 +27,16 @@
         @if ($paso === 'resuelta' && $s->estado === 'rechazada' && $s->motivo_rechazo)
             <tr><td style="padding: 6px 0; color: #666;">Motivo del rechazo</td><td style="padding: 6px 0;">{{ $s->motivo_rechazo }}</td></tr>
         @endif
+        @if ($paso === 'cancelada' && $s->motivo_cancelacion)
+            <tr><td style="padding: 6px 0; color: #666;">Motivo de la cancelación</td><td style="padding: 6px 0;">{{ $s->motivo_cancelacion }}</td></tr>
+        @endif
         @if ($paso === 'resuelta' && $s->th_observacion)
             <tr><td style="padding: 6px 0; color: #666;">Observación</td><td style="padding: 6px 0;">{{ $s->th_observacion }}</td></tr>
         @endif
     </table>
     <p>
         <a href="{{ route('sgrh.permiso.solicitud.show', $s) }}" style="background: #1976d2; color: #fff; padding: 10px 18px; border-radius: 20px; text-decoration: none;">
-            {{ in_array($paso, ['resuelta', 'recibida'], true) ? 'Ver el permiso' : 'Ver y resolver' }}
+            {{ in_array($paso, ['resuelta', 'recibida', 'cancelada'], true) ? 'Ver el permiso' : 'Ver y resolver' }}
         </a>
     </p>
 </div>

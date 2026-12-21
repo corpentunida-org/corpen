@@ -239,11 +239,80 @@ class PermisoLaboralTest extends TestCase
     {
         $this->solicitar($this->uAna, ['fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
         $s = PermisoSolicitud::where('empleado_id', $this->ana->id)->firstOrFail();
-        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.cancelar', $s))->assertForbidden();
-        $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.cancelar', $s))->assertSessionHas('success');
-        $this->assertSame('cancelada', $s->fresh()->estado);
+        $motivo = ['motivo_cancelacion' => 'Me movieron la cita'];
+        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.cancelar', $s), $motivo)->assertForbidden();
+        // El motivo es obligatorio.
+        $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.cancelar', $s), [])->assertSessionHasErrors('motivo_cancelacion');
+        $this->assertSame('pendiente_jefe', $s->fresh()->estado);
+
+        $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.cancelar', $s), $motivo)->assertSessionHas('success');
+        $s->refresh();
+        $this->assertSame('cancelada', $s->estado);
+        $this->assertSame('Me movieron la cita', $s->motivo_cancelacion);
+        $this->assertNotNull($s->cancelada_fecha);
+        $this->assertFalse($s->canceladaTrasAprobar());
+        // Estaba en el paso del jefe: el aviso va solo al jefe.
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uJulia->email) && $m->paso === 'cancelada');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->paso === 'cancelada' && ($m->hasTo($this->th->email) || $m->hasTo($this->uAna->email)));
         // Cancelado ya no bloquea las fechas.
         $this->solicitar($this->uAna, ['fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
+    }
+
+    public function test_colaborador_cancela_un_permiso_aprobado_antes_de_que_empiece(): void
+    {
+        // Reunión de colegio aprobada para el 20 de enero; luego la mueven.
+        $this->solicitar($this->uAna, ['fecha_inicio' => '2027-01-20'])->assertSessionHasNoErrors();
+        $s = PermisoSolicitud::where('empleado_id', $this->ana->id)->firstOrFail();
+        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s), [])->assertSessionHas('success');
+        $this->actingAs($this->th)->put(route('sgrh.permiso.solicitud.aprobar-th', $s), ['remunerado' => '1'])->assertSessionHas('success');
+        $this->assertSame('aprobada', $s->fresh()->estado);
+
+        $svc = app(\App\Services\Sgrh\PermisoTableroService::class);
+        $f = $svc->filtros(['mes' => '2027-01']);
+        $this->assertSame(1.0, $svc->kpis(null, $f)['dias']);
+
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.show', $s))->assertOk()->assertSee('Cancelar mi permiso');
+        $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.cancelar', $s), ['motivo_cancelacion' => 'La reunión del colegio se movió'])
+            ->assertSessionHas('success');
+        $s->refresh();
+        $this->assertSame('cancelada', $s->estado);
+        $this->assertTrue($s->canceladaTrasAprobar());
+
+        // Aviso a Talento Humano y al jefe que aprobó; no al admin sin correo ni al propio colaborador.
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->th->email) && $m->paso === 'cancelada');
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uJulia->email) && $m->paso === 'cancelada');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->paso === 'cancelada' && ($m->hasTo($this->adminTh->email) || $m->hasTo($this->uAna->email)));
+
+        // Indicadores: deja de contar como ausencia y se distingue como cancelada tras aprobar.
+        $k = $svc->kpis(null, $f);
+        $this->assertSame([0, 1, 1, 0.0, 0], [$k['aprobadas'], $k['canceladas'], $k['canceladas_aprobadas'], $k['dias'], $k['personas']]);
+        $ana = collect($svc->porPersona(null, $f)['filas'])->firstWhere('empleado_id', $this->ana->id);
+        $this->assertSame([0, 0, 1, 0.0], [$ana['aprobadas'], $ana['rechazadas'], $ana['canceladas'], $ana['dias']]);
+        $this->assertSame([], $svc->ausentes(null, null, Carbon::parse('2027-01-18'), Carbon::parse('2027-01-24'))['filas']);
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.show', $s))->assertOk()
+            ->assertSee('después de aprobado')->assertSee('La reunión del colegio se movió');
+
+        // Las fechas quedan libres para pedir el permiso en la nueva fecha.
+        $this->solicitar($this->uAna, ['fecha_inicio' => '2027-01-20'])->assertSessionHasNoErrors();
+    }
+
+    public function test_permiso_aprobado_que_ya_empezo_no_se_cancela(): void
+    {
+        // Ahora: 2026-12-15 08:00.
+        $hoy = $this->permiso($this->ana, 'aprobada', '2026-12-15', '2026-12-15', ['th_user_id' => $this->th->id]);
+        $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.cancelar', $hoy), ['motivo_cancelacion' => 'x'])->assertSessionHas('error');
+        $this->assertSame('aprobada', $hoy->fresh()->estado);
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.show', $hoy))->assertOk()->assertDontSee('Cancelar mi permiso');
+
+        // Por horas hoy a las 10:00: todavía no empieza, sí se cancela.
+        $horas = $this->permiso($this->ana, 'aprobada', '2026-12-16', '2026-12-16', ['th_user_id' => $this->th->id]);
+        $horas->update(['fecha_inicio' => '2026-12-15', 'fecha_fin' => '2026-12-15', 'por_horas' => true, 'hora_inicio' => '10:00:00', 'hora_fin' => '11:00:00', 'dias_habiles' => null, 'horas' => 1]);
+        $this->assertTrue($horas->fresh()->esCancelable());
+        Carbon::setTestNow('2026-12-15 10:30:00');
+        $this->assertFalse($horas->fresh()->esCancelable());
+        Carbon::setTestNow('2026-12-15 08:00:00');
+        $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.cancelar', $horas), ['motivo_cancelacion' => 'Ya no la necesito'])->assertSessionHas('success');
+        $this->assertSame('cancelada', $horas->fresh()->estado);
     }
 
     public function test_talento_humano_registra_a_nombre_de_otro_y_colaborador_no(): void
@@ -527,8 +596,9 @@ class PermisoLaboralTest extends TestCase
         $p = $svc->porPersona(null, $svc->filtros(['mes' => '2026-12']));
         $this->assertSame([], $p['meses']);
         $ana = collect($p['filas'])->firstWhere('empleado_id', $this->ana->id);
-        $this->assertSame([2, 1, 1, 0, 1, 3.0], [$ana['solicitudes'], $ana['aprobadas'], $ana['pendientes'], $ana['no_aprobadas'], $ana['no_remunerados'], $ana['dias']]);
-        $this->assertSame(1, collect($p['filas'])->firstWhere('empleado_id', $this->pedro->id)['no_aprobadas']);
+        $this->assertSame([2, 1, 1, 0, 0, 1, 3.0], [$ana['solicitudes'], $ana['aprobadas'], $ana['pendientes'], $ana['rechazadas'], $ana['canceladas'], $ana['no_remunerados'], $ana['dias']]);
+        $pedro = collect($p['filas'])->firstWhere('empleado_id', $this->pedro->id);
+        $this->assertSame([1, 0], [$pedro['rechazadas'], $pedro['canceladas']]);
 
         // Varios meses: desglose por mes de los días aprobados.
         $p = $svc->porPersona(null, $svc->filtros(['desde' => '2026-11-01', 'hasta' => '2026-12-31']));
@@ -553,8 +623,9 @@ class PermisoLaboralTest extends TestCase
         $resp = $this->actingAs($this->th)->get(route('sgrh.permiso.tablero.excel', ['desde' => '2026-11-01', 'hasta' => '2026-12-31']));
         $hoja = \PhpOffice\PhpSpreadsheet\IOFactory::load($resp->baseResponse->getFile()->getPathname())->getSheetByName('Por persona')->toArray();
         $this->assertSame(['Área', 'Colaborador'], array_slice($hoja[0], 0, 2));
-        $this->assertCount(9 + 4, $hoja[0]);                  // 9 columnas + días y horas de nov y dic
-        $this->assertStringStartsWith('Días Nov', $hoja[0][9]);
+        $this->assertCount(10 + 4, $hoja[0]);                 // 10 columnas + días y horas de nov y dic
+        $this->assertSame(['Rechazadas', 'Canceladas'], array_slice($hoja[0], 5, 2));
+        $this->assertStringStartsWith('Días Nov', $hoja[0][10]);
     }
 
     public function test_alerta_de_permisos_por_resolver_en_la_barra(): void

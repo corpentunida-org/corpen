@@ -364,25 +364,63 @@ class PermisoLaboralService
         return $ok;
     }
 
-    public function cancelar(User $user, PermisoSolicitud $s): bool
+    public function puedeCancelar(User $user, PermisoSolicitud $s): bool
+    {
+        return $this->esPropia($user, $s) && $s->esCancelable();
+    }
+
+    /**
+     * El colaborador cancela su permiso: pendiente, o aprobado que aún no empieza (p. ej. le movieron
+     * la cita; si la nueva fecha también requiere permiso, solicita uno nuevo). Queda 'cancelada' y
+     * deja de contar como ausencia en el tablero. Avisa a quien ya lo tenía en sus manos: el jefe
+     * aprobador si estaba en el paso 1; Talento Humano y el jefe que aprobó si estaba en el paso 2 o aprobado.
+     */
+    public function cancelar(User $user, PermisoSolicitud $s, string $motivo): bool
     {
         abort_unless($this->esPropia($user, $s), 403);
-        $ok = PermisoSolicitud::whereKey($s->id)->whereIn('estado', PermisoSolicitud::PENDIENTES)->update(['estado' => 'cancelada']) > 0;
-        if ($ok) {
-            $this->auditoria("Permiso laboral #{$s->id} cancelado por el propio colaborador " . AuditoriaController::refColaborador($s->empleado_id));
+        $previo = $s->estado;
+        if (!$s->esCancelable()) {
+            return false;
         }
 
-        return $ok;
+        $ok = PermisoSolicitud::whereKey($s->id)->where('estado', $previo)->update([
+            'estado' => 'cancelada', 'motivo_cancelacion' => $this->limpio($motivo), 'cancelada_fecha' => now(),
+        ]) > 0;
+        if (!$ok) {
+            return false;
+        }
+
+        $s->refresh();
+        $this->auditoria("Permiso laboral #{$s->id} cancelado por el propio colaborador " . AuditoriaController::refColaborador($s->empleado_id)
+            . ($previo === 'aprobada' ? ' (ya estaba aprobado)' : '') . ": {$s->motivo_cancelacion}");
+
+        if ($previo === 'pendiente_jefe') {
+            $destinos = collect([$this->aprobadorJefe($s->empleado)]);
+        } else {
+            $destinos = $this->destinatariosTalentoHumano($s)->push($s->jefe_user_id ? User::find($s->jefe_user_id) : null);
+        }
+        $solicitanteUserId = $s->empleado->user?->id;
+        $destinos->filter()->reject(fn (User $u) => $u->bloqueado || $u->id === $solicitanteUserId)
+            ->unique('id')->each(fn (User $u) => $this->avisar($s, 'cancelada', $u));
+
+        return true;
     }
 
     // ── Avisos por correo (si falla el correo, la solicitud sigue en la bandeja) ──
 
     private function avisarTalentoHumano(PermisoSolicitud $s): void
     {
+        $this->destinatariosTalentoHumano($s)->each(fn (User $u) => $this->avisar($s, 'th', $u));
+    }
+
+    /** Talento Humano con permiso de correo, sin bloqueados ni el propio solicitante. */
+    private function destinatariosTalentoHumano(PermisoSolicitud $s)
+    {
         $solicitanteUserId = $s->empleado->user?->id;
-        RsvAcceso::usuariosConPermiso(self::PERM_TH_CORREO, false)
+
+        return RsvAcceso::usuariosConPermiso(self::PERM_TH_CORREO, false)
             ->reject(fn (User $u) => $u->bloqueado || $u->id === $solicitanteUserId || !$this->esTalentoHumano($u))
-            ->each(fn (User $u) => $this->avisar($s, 'th', $u));
+            ->values();
     }
 
     private function avisar(PermisoSolicitud $s, string $paso, ?User $destino): void

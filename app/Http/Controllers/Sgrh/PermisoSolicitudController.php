@@ -107,7 +107,7 @@ class PermisoSolicitudController extends Controller
             'solicitud' => $permiso,
             'puedeJefe' => $this->servicio->puedeResolverJefe($user, $permiso),
             'puedeTh' => $this->servicio->puedeResolverTh($user, $permiso),
-            'puedeCancelar' => $propia && $permiso->estaPendiente(),
+            'puedeCancelar' => $this->servicio->puedeCancelar($user, $permiso),
             'puedeAdjuntar' => $permiso->estaPendiente() && ($propia || $this->servicio->esTalentoHumano($user)),
             'aprobadorJefe' => $permiso->estado === 'pendiente_jefe' ? $this->servicio->aprobadorJefe($permiso->empleado) : null,
         ]);
@@ -197,10 +197,12 @@ class PermisoSolicitudController extends Controller
         return back()->with('success', 'Permiso rechazado.');
     }
 
-    public function cancelar(PermisoSolicitud $permiso)
+    public function cancelar(Request $request, PermisoSolicitud $permiso)
     {
-        if (!$this->servicio->cancelar(Auth::user(), $permiso)) {
-            return back()->with('error', 'Este permiso ya no se puede cancelar.');
+        $datos = $request->validate(['motivo_cancelacion' => ['required', 'string', 'max:1000']],
+            ['motivo_cancelacion.required' => 'Indica por qué cancelas el permiso.']);
+        if (!$this->servicio->cancelar(Auth::user(), $permiso, $datos['motivo_cancelacion'])) {
+            return back()->with('error', 'Este permiso ya no se puede cancelar: ya empezó o ya fue resuelto.');
         }
 
         return back()->with('success', 'Permiso cancelado.');

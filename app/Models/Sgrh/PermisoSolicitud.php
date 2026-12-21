@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * Solicitud de permiso laboral. Estados: pendiente_jefe → pendiente_th → aprobada, o rechazada
- * en cualquiera de los dos pasos; cancelada por el propio colaborador mientras está pendiente.
+ * en cualquiera de los dos pasos; cancelada por el propio colaborador mientras está pendiente o, si ya
+ * estaba aprobada, antes de que empiece (conserva th_user_id: así se distingue en el tablero).
  */
 class PermisoSolicitud extends Model
 {
@@ -27,7 +28,7 @@ class PermisoSolicitud extends Model
         'empleado_id', 'area_id', 'permiso_tipo_id', 'fecha_inicio', 'fecha_fin', 'por_horas', 'hora_inicio', 'hora_fin',
         'dias_habiles', 'horas', 'motivo', 'soporte_ruta', 'soporte_nombre', 'soporte_disco', 'estado',
         'jefe_user_id', 'jefe_rol', 'jefe_fecha', 'jefe_observacion',
-        'th_user_id', 'th_fecha', 'th_observacion', 'remunerado', 'motivo_rechazo', 'rechazada_en', 'creado_por_user_id',
+        'th_user_id', 'th_fecha', 'th_observacion', 'remunerado', 'motivo_rechazo', 'rechazada_en', 'motivo_cancelacion', 'cancelada_fecha', 'creado_por_user_id',
     ];
 
     protected $casts = [
@@ -39,6 +40,7 @@ class PermisoSolicitud extends Model
         'remunerado' => 'boolean',
         'jefe_fecha' => 'datetime',
         'th_fecha' => 'datetime',
+        'cancelada_fecha' => 'datetime',
     ];
 
     /** Guarda el área del colaborador al crear, para que los informes no cambien si se mueve de área. */
@@ -92,6 +94,30 @@ class PermisoSolicitud extends Model
     public function estaPendiente(): bool
     {
         return in_array($this->estado, self::PENDIENTES, true);
+    }
+
+    /** Momento en que empieza el permiso: la hora de inicio si es por horas; si no, el inicio del día. */
+    public function momentoInicio(): \Carbon\CarbonInterface
+    {
+        $inicio = $this->fecha_inicio->copy()->startOfDay();
+        if ($this->por_horas && $this->hora_inicio) {
+            [$h, $m] = array_map('intval', explode(':', $this->hora_inicio));
+            $inicio->setTime($h, $m);
+        }
+
+        return $inicio;
+    }
+
+    /** Pendiente, o aprobado que todavía no empieza (lo ya disfrutado no se cancela). */
+    public function esCancelable(): bool
+    {
+        return $this->estaPendiente() || ($this->estado === 'aprobada' && now()->lt($this->momentoInicio()));
+    }
+
+    /** Cancelada por el colaborador cuando Talento Humano ya la había aprobado. */
+    public function canceladaTrasAprobar(): bool
+    {
+        return $this->estado === 'cancelada' && $this->th_user_id !== null;
     }
 
     public function getEstadoTextoAttribute(): string
