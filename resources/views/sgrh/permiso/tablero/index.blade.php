@@ -32,6 +32,7 @@
                 <p class="text-muted mb-0">{{ $alcanceTexto }} · datos de {{ $resumen['generado'] }}</p>
             </div>
             <div class="col-md-5 d-flex flex-wrap gap-2 justify-content-md-end align-items-end mt-2 mt-md-0">
+                <a href="{{ route('sgrh.permiso.tablero.pdf', $f + ['resumen' => 1]) }}" data-no-loading download class="btn btn-danger btn-sm" title="Resumen por área y por persona para imprimir"><i class="bi bi-printer"></i> Resumen PDF</a>
                 <a href="{{ route('sgrh.permiso.tablero.pdf', $f + array_filter(['ausentes_mes' => $ausentesMes])) }}" data-no-loading download class="btn btn-outline-danger btn-sm"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
                 <a href="{{ route('sgrh.permiso.tablero.excel', $f + array_filter(['ausentes_mes' => $ausentesMes])) }}" data-no-loading download class="btn btn-outline-success btn-sm"><i class="bi bi-file-earmark-excel"></i> Excel</a>
                 <a href="{{ request()->fullUrlWithQuery(['refrescar' => 1]) }}" class="btn btn-outline-secondary btn-sm">
@@ -44,6 +45,14 @@
         <form method="GET" class="card mb-3">
             @if ($ausentesMes)<input type="hidden" name="ausentes_mes" value="{{ $ausentesMes }}">@endif
             <div class="card-body row g-2 align-items-end">
+                @php
+                    $d0 = \Illuminate\Support\Carbon::parse($f['desde']);
+                    $mesSel = $d0->day === 1 && $d0->copy()->endOfMonth()->toDateString() === $f['hasta'] ? $d0->format('Y-m') : '';
+                @endphp
+                <div class="col-6 col-md-4 col-xl-2">
+                    <label class="form-label small text-uppercase fw-bold">Mes</label>
+                    <input type="month" id="filtroMes" class="form-control" value="{{ $mesSel }}" title="Llena Desde y Hasta con el mes elegido">
+                </div>
                 <div class="col-6 col-md-4 col-xl-2">
                     <label class="form-label small text-uppercase fw-bold">Desde</label>
                     <input type="date" name="desde" class="form-control" value="{{ $f['desde'] }}">
@@ -58,6 +67,15 @@
                         <option value="">Todas</option>
                         @foreach ($areas as $a)
                             <option value="{{ $a->id }}" @selected($f['area'] === $a->id)>{{ $a->nombre }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-12 col-md-6 col-xl-3">
+                    <label class="form-label small text-uppercase fw-bold">Colaborador</label>
+                    <select name="empleado" class="form-select">
+                        <option value="">Todos</option>
+                        @foreach ($colaboradores as $id => $nombre)
+                            <option value="{{ $id }}" @selected($f['empleado'] === $id)>{{ $nombre }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -170,6 +188,18 @@
             </div>
         </div>
 
+        {{-- Resumen por persona --}}
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                    <h5 class="fw-bold mb-0">Resumen por persona</h5>
+                    <a href="{{ route('sgrh.permiso.tablero.pdf', $f + ['resumen' => 1]) }}" data-no-loading download class="btn btn-outline-danger btn-sm"><i class="bi bi-printer"></i> Imprimir resumen</a>
+                </div>
+                <p class="small text-muted mb-2">Solicitudes del periodo por colaborador; días y horas solo de aprobadas. Agrupado por el área que tenía al solicitar.</p>
+                @include('sgrh.permiso.tablero._personas', ['personas' => $resumen['personas'], 'num' => $num])
+            </div>
+        </div>
+
         {{-- Ausentes --}}
         <div class="card">
             <div class="card-body">
@@ -215,6 +245,17 @@
 
     @push('scripts')
         <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                // Mes: llena Desde y Hasta con el mes completo.
+                const mes = document.getElementById('filtroMes');
+                mes?.addEventListener('change', function () {
+                    if (!/^\d{4}-\d{2}$/.test(this.value)) { return; }
+                    const [a, m] = this.value.split('-').map(Number);
+                    const ultimo = new Date(a, m, 0).getDate();
+                    this.form.querySelector('[name=desde]').value = `${this.value}-01`;
+                    this.form.querySelector('[name=hasta]').value = `${this.value}-${String(ultimo).padStart(2, '0')}`;
+                });
+            });
             document.addEventListener('DOMContentLoaded', function () {
                 if (typeof Chart === 'undefined') { return; }
                 const tinta = '#666666', rejilla = '#eeeeee';

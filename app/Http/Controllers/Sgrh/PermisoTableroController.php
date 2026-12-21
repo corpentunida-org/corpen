@@ -24,6 +24,7 @@ class PermisoTableroController extends Controller
     {
         return view('sgrh.permiso.tablero.index', $this->datos($request) + [
             'areas' => Area::orderBy('nombre')->get(['id', 'nombre']),
+            'colaboradores' => $this->tablero->colaboradores($this->tablero->alcance(Auth::user())),
             'tipos' => PermisoTipo::orderBy('nombre')->get(['id', 'nombre']),
         ]);
     }
@@ -31,6 +32,13 @@ class PermisoTableroController extends Controller
     public function pdf(Request $request)
     {
         $d = $this->datos($request, true);
+        // ?resumen=1: resumen imprimible (por área y por persona, carta vertical); si no, el tablero completo.
+        if ($request->boolean('resumen')) {
+            $this->auditoria('PDF (resumen)', $d);
+
+            return Pdf::loadView('sgrh.permiso.tablero.pdf-resumen', $d)->setPaper('letter', 'portrait')
+                ->download('resumen-permisos-' . $d['f']['desde'] . '-a-' . $d['f']['hasta'] . '.pdf');
+        }
         $this->auditoria('PDF', $d);
 
         return Pdf::loadView('sgrh.permiso.tablero.pdf', $d)->setPaper('letter', 'landscape')
@@ -53,6 +61,9 @@ class PermisoTableroController extends Controller
             'desde' => ['nullable', 'date'],
             'hasta' => ['nullable', 'date'],
             'area' => ['nullable', 'integer'],
+            'empleado' => ['nullable', 'integer'],
+            'mes' => ['nullable', 'date_format:Y-m'],
+            'resumen' => ['nullable', 'boolean'],
             'tipo' => ['nullable', 'integer'],
             'estado' => ['nullable', 'string', 'max:30'],
             'ausentes_mes' => ['nullable', 'date_format:Y-m'],
@@ -60,12 +71,12 @@ class PermisoTableroController extends Controller
         $user = Auth::user();
         abort_unless($user->can('sgrh.permiso.solicitud.index') || $user->can('sgrh.permiso.th'), 403);
         $alcance = $this->tablero->alcance($user);
-        $f = $this->tablero->filtros($request->only('desde', 'hasta', 'area', 'tipo', 'estado'));
+        $f = $this->tablero->filtros($request->only('desde', 'hasta', 'mes', 'area', 'empleado', 'tipo', 'estado'));
 
         return [
             'f' => $f,
             'resumen' => $this->tablero->resumen($alcance, $f, $request->boolean('refrescar')),
-            'ausentes' => $this->tablero->ausentes($alcance, $f['area'], ...$this->rangoAusentes($request)),
+            'ausentes' => $this->tablero->ausentes($alcance, $f['area'], ...[...$this->rangoAusentes($request), $f['empleado']]),
             'ausentesMes' => $request->input('ausentes_mes'),
             'ausentesTitulo' => $request->filled('ausentes_mes')
                 ? 'en ' . Carbon::createFromFormat('Y-m-d', $request->input('ausentes_mes') . '-01')->locale('es')->translatedFormat('F \\d\\e Y')

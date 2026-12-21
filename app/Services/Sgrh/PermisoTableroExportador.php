@@ -39,6 +39,15 @@ class PermisoTableroExportador
         }
         $hojas[] = ['titulo' => 'Áreas', 'filas' => $filas];
 
+        $p = $d['resumen']['personas'];
+        $filas = [array_merge(['Área', 'Colaborador', 'Solicitudes', 'Aprobadas', 'Pendientes', 'Rechazadas/canceladas', 'No remuneradas', 'Días (aprobados)', 'Horas (aprobadas)'],
+            ...array_map(fn ($m) => ["Días {$m}", "Horas {$m}"], array_values($p['meses'])))];
+        foreach ($p['filas'] as $r) {
+            $filas[] = array_merge([$r['area'], $r['nombre'], $r['solicitudes'], $r['aprobadas'], $r['pendientes'], $r['no_aprobadas'], $r['no_remunerados'], $r['dias'], $r['horas']],
+                ...array_map(fn ($m) => [$m['dias'], $m['horas']], array_values($r['meses'])));
+        }
+        $hojas[] = ['titulo' => 'Por persona', 'filas' => $filas];
+
         $filas = [['Colaborador', 'Área', 'Tipo', 'Fechas', 'Horario', 'Estado', 'Hoy']];
         foreach ($d['ausentes']['filas'] as $r) {
             $filas[] = [$r['nombre'], $r['area'], $r['detalle'], $r['fechas'], $r['horario'], $r['estado'], $r['hoy'] ? 'Sí' : ''];

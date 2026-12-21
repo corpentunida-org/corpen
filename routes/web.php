@@ -2570,6 +2570,7 @@ Route::prefix('sgrh')
         Route::get('permisos/tablero/pdf', [SgrhPermisoTableroController::class, 'pdf'])->name('permiso.tablero.pdf');
         Route::get('permisos/tablero/excel', [SgrhPermisoTableroController::class, 'excel'])->name('permiso.tablero.excel');
         Route::get('permisos/bandeja', [SgrhPermisoSolicitudController::class, 'bandeja'])->name('permiso.solicitud.bandeja');
+        Route::get('permisos/alertas', [SgrhPermisoSolicitudController::class, 'alertas'])->name('permiso.alertas');
         Route::get('permisos/{permiso}', [SgrhPermisoSolicitudController::class, 'show'])->whereNumber('permiso')->name('permiso.solicitud.show');
         Route::put('permisos/{permiso}/cancelar', [SgrhPermisoSolicitudController::class, 'cancelar'])->whereNumber('permiso')->name('permiso.solicitud.cancelar');
         Route::put('permisos/{permiso}/rechazar', [SgrhPermisoSolicitudController::class, 'rechazar'])->whereNumber('permiso')->name('permiso.solicitud.rechazar');

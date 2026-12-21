@@ -113,6 +113,26 @@ class PermisoSolicitudController extends Controller
         ]);
     }
 
+    /** Alerta de la barra superior: lo que el usuario tiene por resolver hoy (JSON, se consulta cada 5 min). */
+    public function alertas()
+    {
+        $user = Auth::user();
+        $pendientes = $this->servicio->recibeAlertas($user) ? $this->servicio->pendientesPorResolver($user) : collect();
+        $estados = $pendientes->pluck('estado')->unique();
+
+        return response()->json([
+            'pendientes_count' => $pendientes->count(),
+            'pendientes' => $pendientes->take(5)->map(fn (PermisoSolicitud $s) => [
+                'nombre' => $s->empleado->nombre_apellidos,
+                'detalle' => $s->tipo->nombre . ' · ' . $s->fechas_texto,
+                'estado' => $s->estado_texto,
+                'url' => route('sgrh.permiso.solicitud.show', $s),
+            ])->values(),
+            'unica_url' => $pendientes->count() === 1 ? route('sgrh.permiso.solicitud.show', $pendientes->first()) : null,
+            'bandeja_url' => route('sgrh.permiso.solicitud.bandeja', ['estado' => $estados->count() === 1 ? $estados->first() : 'pendientes']),
+        ]);
+    }
+
     public function bandeja(Request $request)
     {
         $user = Auth::user();

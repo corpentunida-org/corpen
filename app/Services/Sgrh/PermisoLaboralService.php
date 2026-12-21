@@ -118,6 +118,42 @@ class PermisoLaboralService
         return PermisoSolicitud::whereIn('empleado_id', $ids);
     }
 
+    /**
+     * Lo que $user tiene por resolver HOY (para la alerta de la barra superior): como jefe, los
+     * pendientes del jefe de su equipo; como Talento Humano con correo (PERM_TH_CORREO), los
+     * pendientes de TH menos los propios. Mismo criterio que los correos.
+     *
+     * @return \Illuminate\Support\Collection<int, PermisoSolicitud>
+     */
+    public function pendientesPorResolver(User $user)
+    {
+        $lista = collect();
+        $yo = $this->empleadoDe($user);
+        if ($yo && $this->puede($user, self::PERM_JEFE)) {
+            $ids = $this->resolver->equipoDirectoDe($yo)->pluck('id')
+                ->merge($this->resolver->equipoExtendidoDe($yo)->pluck('id'))
+                ->reject(fn ($id) => $id === $yo->id)->unique()->values();
+            if ($ids->isNotEmpty()) {
+                // Solo las que le tocan como aprobador (a quien le llegó el correo), no a toda la cadena.
+                $lista = $lista->merge(PermisoSolicitud::with('empleado.tercero', 'tipo')->where('estado', 'pendiente_jefe')
+                    ->whereIn('empleado_id', $ids)->get()
+                    ->filter(fn (PermisoSolicitud $s) => $this->aprobadorJefe($s->empleado)?->id === $user->id));
+            }
+        }
+        if ($this->puede($user, self::PERM_TH_CORREO) && $this->esTalentoHumano($user)) {
+            $lista = $lista->merge(PermisoSolicitud::with('empleado.tercero', 'tipo')->where('estado', 'pendiente_th')
+                ->when($yo, fn ($q) => $q->where('empleado_id', '!=', $yo->id))->get());
+        }
+
+        return $lista->unique('id')->sortBy([['fecha_inicio', 'asc'], ['id', 'asc']])->values();
+    }
+
+    /** ¿Le corresponde a $user la alerta de permisos (resuelve como jefe o como Talento Humano)? */
+    public function recibeAlertas(User $user): bool
+    {
+        return $this->puede($user, self::PERM_JEFE) || ($this->puede($user, self::PERM_TH_CORREO) && $this->esTalentoHumano($user));
+    }
+
     /** Jefe (con usuario) que resolverá el paso 1: jefe inmediato o, si no tiene usuario, el director. */
     public function aprobadorJefe(Empleado $empleado): ?User
     {

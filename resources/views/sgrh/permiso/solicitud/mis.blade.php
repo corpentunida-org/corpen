@@ -32,7 +32,7 @@
                             <td><a href="{{ route('sgrh.permiso.solicitud.show', $s) }}">{{ $s->fechas_texto }}</a></td>
                             <td class="small">{{ $s->duracion_texto }}</td>
                             <td class="text-center">
-                                @if ($s->soporte_ruta)<i class="bi bi-paperclip text-success" title="Adjunto"></i>
+                                @if ($s->soporte_ruta)<a href="{{ route('sgrh.permiso.solicitud.soporte', $s) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-success py-0 px-2" title="{{ $s->soporte_nombre ?: 'Ver soporte' }}"><i class="bi bi-paperclip"></i> Ver</a>
                                 @elseif ($s->tipo->requiere_soporte && $s->estaPendiente())<span class="badge bg-warning-subtle text-warning">Falta</span>
                                 @else — @endif
                             </td>
