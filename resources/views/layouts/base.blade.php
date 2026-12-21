@@ -143,6 +143,27 @@
         #global-loading-overlay.active {
             display: flex;
         }
+
+        /* Sticky footer: mantiene el footer al fondo cuando hay poco contenido
+        y lo deja fluir normalmente cuando la página tiene scroll */
+        main.nxl-container {
+            display: flex;
+            flex-direction: column;
+            min-height: calc(100vh - 80px);
+            min-height: calc(100dvh - 80px);
+        }
+
+        main.nxl-container > .nxl-content {
+            flex: 1 0 auto;
+            width: 100%;
+        }
+
+        main.nxl-container > .footer {
+            flex-shrink: 0;
+            margin-top: auto;
+            width: 100%;
+        }
+
     </style>
 </head>
 
@@ -196,7 +217,7 @@
                                 <label>Menu</label>
                             </li>
                             @include('layouts.partials.menu-modulos')
-                            
+
                         </ul>
                     </div>
                 </div>
@@ -304,12 +325,12 @@
                                 </div>
                             </div>
                             <div class="dropdown nxl-h-item">
-                                
+
                                 <a href="javascript:void(0);" data-bs-toggle="dropdown" role="button" data-bs-auto-close="outside" class="d-flex align-items-center text-decoration-none">
                                     @if (auth()->user()->foto_perfil)
-                                        <img src="{{ auth()->user()->foto_perfil }}" 
-                                            alt="user-image" 
-                                            class="img-fluid user-avtar me-0" 
+                                        <img src="{{ auth()->user()->foto_perfil }}"
+                                            alt="user-image"
+                                            class="img-fluid user-avtar me-0"
                                             style="width: 38px; height: 38px; border-radius: 50%; object-fit: cover;" />
                                     @else
                                         <div class="user-avtar me-0 shadow-sm" style="width: 38px; height: 38px; border-radius: 50%; background-color: var(--bs-primary-bg-subtle, #e0f2fe); color: var(--bs-primary-text-emphasis, #0369a1); display: flex; align-items: center; justify-content: center; font-size: 1rem; font-weight: 700;">
@@ -383,14 +404,11 @@
                 <!-- [ Footer ] start -->
                 <footer class="footer">
                     <p class="fs-11 text-muted fw-medium text-uppercase mb-0 copyright">
-                        <span>Corpentunida ©</span>
-                        <script>
-                            document.write(new Date().getFullYear());
-                        </script>
+                        <span>Corpentunida ©</span> {{ date('Y') }}
                     </p>
                     <div class="d-flex align-items-center gap-4">
                         <a href="https://corpentunida.org.co/" class="fs-11 fw-semibold text-uppercase"
-                            target="_blank">web</a>
+                            target="_blank" rel="noopener noreferrer">web</a>
                     </div>
                 </footer>
                 <!-- [ Footer ] end -->
