@@ -24,6 +24,9 @@ class SgrhPermisoLaboralPermissionsSeeder extends Seeder
             // Paso 2: Talento Humano ve todos, aprueba (remunerado sí/no) o rechaza, y registra
             // permisos a nombre de un colaborador.
             'sgrh.permiso.th',
+            // Recibe por correo los permisos que llegan al paso de Talento Humano (solo el equipo de TH;
+            // quien tenga sgrh.permiso.th sin este permiso ve la bandeja pero no recibe correos).
+            'sgrh.permiso.th.correo',
         ];
 
         foreach ($permisos as $permiso) {

@@ -37,6 +37,8 @@ class PermisoLaboralService
     public const PERM_VER = 'sgrh.permiso.solicitud.index';
     public const PERM_JEFE = 'sgrh.permiso.solicitud.resolver';
     public const PERM_TH = 'sgrh.permiso.th';
+    /** Quién recibe el correo del paso de Talento Humano (solo TH; los admins ven la bandeja sin correo). */
+    public const PERM_TH_CORREO = 'sgrh.permiso.th.correo';
     public const PERM_TIPOS = 'sgrh.permiso.tipo.gestionar';
 
     /** Días hacia atrás que se aceptan (permisos que se registran después: incapacidad, calamidad). */
@@ -159,6 +161,7 @@ class PermisoLaboralService
 
         $this->auditoria("Permiso laboral #{$s->id} ({$tipo->nombre}) solicitado para colaborador " . AuditoriaController::refColaborador($empleado->id) . " ({$s->fechas_texto})");
         $s->estado === 'pendiente_jefe' ? $this->avisar($s, 'jefe', $aprobador) : $this->avisarTalentoHumano($s);
+        $this->avisar($s, 'recibida', $empleado->user);   // constancia para el colaborador
 
         return $s;
     }
@@ -341,8 +344,8 @@ class PermisoLaboralService
     private function avisarTalentoHumano(PermisoSolicitud $s): void
     {
         $solicitanteUserId = $s->empleado->user?->id;
-        RsvAcceso::usuariosConPermiso(self::PERM_TH, false)
-            ->reject(fn (User $u) => $u->bloqueado || $u->id === $solicitanteUserId)
+        RsvAcceso::usuariosConPermiso(self::PERM_TH_CORREO, false)
+            ->reject(fn (User $u) => $u->bloqueado || $u->id === $solicitanteUserId || !$this->esTalentoHumano($u))
             ->each(fn (User $u) => $this->avisar($s, 'th', $u));
     }
 
