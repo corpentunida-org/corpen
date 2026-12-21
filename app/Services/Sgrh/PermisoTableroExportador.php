@@ -15,7 +15,7 @@ class PermisoTableroExportador
             'Solicitudes del periodo' => $k['total'], 'Pendientes del jefe (hoy)' => $k['pendiente_jefe'],
             'Pendientes de Talento Humano (hoy)' => $k['pendiente_th'], 'Aprobadas' => $k['aprobadas'],
             'Aprobadas remuneradas' => $k['remunerados'], 'Aprobadas no remuneradas' => $k['no_remunerados'],
-            'Rechazadas' => $k['rechazadas'], 'Canceladas' => $k['canceladas'],
+            'Rechazadas' => $k['rechazadas'], 'Canceladas' => $k['canceladas'], 'Canceladas después de aprobadas' => $k['canceladas_aprobadas'],
             'Días de ausencia por permisos (aprobados)' => $k['dias'], 'Horas de ausencia por permisos (aprobados)' => $k['horas'],
             'Personas con permisos aprobados' => $k['personas'],
         ])];
@@ -40,10 +40,10 @@ class PermisoTableroExportador
         $hojas[] = ['titulo' => 'Áreas', 'filas' => $filas];
 
         $p = $d['resumen']['personas'];
-        $filas = [array_merge(['Área', 'Colaborador', 'Solicitudes', 'Aprobadas', 'Pendientes', 'Rechazadas/canceladas', 'No remuneradas', 'Días (aprobados)', 'Horas (aprobadas)'],
+        $filas = [array_merge(['Área', 'Colaborador', 'Solicitudes', 'Aprobadas', 'Pendientes', 'Rechazadas', 'Canceladas', 'No remuneradas', 'Días (aprobados)', 'Horas (aprobadas)'],
             ...array_map(fn ($m) => ["Días {$m}", "Horas {$m}"], array_values($p['meses'])))];
         foreach ($p['filas'] as $r) {
-            $filas[] = array_merge([$r['area'], $r['nombre'], $r['solicitudes'], $r['aprobadas'], $r['pendientes'], $r['no_aprobadas'], $r['no_remunerados'], $r['dias'], $r['horas']],
+            $filas[] = array_merge([$r['area'], $r['nombre'], $r['solicitudes'], $r['aprobadas'], $r['pendientes'], $r['rechazadas'], $r['canceladas'], $r['no_remunerados'], $r['dias'], $r['horas']],
                 ...array_map(fn ($m) => [$m['dias'], $m['horas']], array_values($r['meses'])));
         }
         $hojas[] = ['titulo' => 'Por persona', 'filas' => $filas];
@@ -58,18 +58,19 @@ class PermisoTableroExportador
         $filas = [array_values(array_filter([
             '#', $conCedula ? 'Cédula' : null, 'Colaborador', 'Área', 'Tipo', 'Fecha inicio', 'Fecha fin', 'Modalidad', 'Horario',
             'Días hábiles', 'Horas', 'Estado', 'Remunerado', 'Aprobó jefe', 'Fecha jefe', 'Obs. jefe', 'Aprobó TH', 'Fecha TH',
-            'Obs. TH', 'Rechazada en', 'Motivo rechazo', 'Motivo', 'Soporte',
+            'Obs. TH', 'Rechazada en', 'Motivo rechazo', 'Fecha cancelación', 'Motivo cancelación', 'Motivo', 'Soporte',
         ]))];
         foreach ($d['detalle'] as $s) {
             $fila = [
                 $s->id, $s->empleado->nombre_apellidos, $s->area?->nombre ?? 'Sin área', $s->tipo->nombre,
                 $s->fecha_inicio->format('d/m/Y'), $s->fecha_fin->format('d/m/Y'), $s->por_horas ? 'Por horas' : 'Por días',
                 $s->por_horas ? $s->horario_texto : '', $s->dias_habiles !== null ? (float) $s->dias_habiles : null,
-                $s->horas !== null ? (float) $s->horas : null, $s->estado_texto,
+                $s->horas !== null ? (float) $s->horas : null, $s->estado_texto . ($s->canceladaTrasAprobar() ? ' (tras aprobar)' : ''),
                 $s->remunerado === null ? '' : ($s->remunerado ? 'Sí' : 'No'),
                 $s->jefe?->name ?? '', $s->jefe_fecha?->format('d/m/Y H:i') ?? '', $s->jefe_observacion ?? '',
                 $s->talentoHumano?->name ?? '', $s->th_fecha?->format('d/m/Y H:i') ?? '', $s->th_observacion ?? '',
                 ['jefe' => 'Jefe', 'th' => 'Talento Humano'][$s->rechazada_en] ?? '', $s->motivo_rechazo ?? '',
+                $s->cancelada_fecha?->format('d/m/Y H:i') ?? '', $s->motivo_cancelacion ?? '',
                 $s->motivo, $s->soporte_ruta ? 'Sí' : 'No',
             ];
             if ($conCedula) {

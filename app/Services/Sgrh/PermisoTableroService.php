@@ -99,10 +99,15 @@ class PermisoTableroService
             ->sort(fn ($a, $b) => strcoll(mb_strtoupper($a), mb_strtoupper($b)))->all();
     }
 
-    /** KPIs, tendencia, distribución por tipo y ranking de áreas, cacheados unos minutos. */
+    /**
+     * KPIs, tendencia, distribución por tipo y ranking de áreas, cacheados unos minutos. La clave
+     * lleva la "versión" de las solicitudes (cuántas hay y su última modificación): al crear, aprobar,
+     * rechazar o cancelar una, el tablero se recalcula de inmediato en vez de esperar la caché.
+     */
     public function resumen(?array $alcance, array $f, bool $refrescar = false): array
     {
-        $clave = 'sgrh:permisos:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString()]));
+        $version = PermisoSolicitud::query()->selectRaw('COUNT(*) AS n, MAX(updated_at) AS u')->first();
+        $clave = 'sgrh:permisos:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString(), $version?->n, $version?->u]));
         if ($refrescar) {
             Cache::forget($clave);
         }
@@ -136,7 +141,8 @@ class PermisoTableroService
             ->selectRaw("s.empleado_id, s.area_id, DATE_FORMAT(s.fecha_inicio, '%Y-%m') AS mes, COUNT(*) AS solicitudes,
                 SUM(s.estado = 'aprobada') AS aprobadas,
                 SUM(s.estado IN ('pendiente_jefe', 'pendiente_th')) AS pendientes,
-                SUM(s.estado IN ('rechazada', 'cancelada')) AS no_aprobadas,
+                SUM(s.estado = 'rechazada') AS rechazadas,
+                SUM(s.estado = 'cancelada') AS canceladas,
                 SUM(s.estado = 'aprobada' AND s.remunerado = 0) AS no_remunerados,
                 " . self::DIAS_SQL . ' AS dias, ' . self::HORAS_SQL . ' AS horas')
             ->groupBy('s.empleado_id', 's.area_id', 'mes')->get();
@@ -169,7 +175,8 @@ class PermisoTableroService
                 'solicitudes' => (int) $grupo->sum('solicitudes'),
                 'aprobadas' => (int) $grupo->sum('aprobadas'),
                 'pendientes' => (int) $grupo->sum('pendientes'),
-                'no_aprobadas' => (int) $grupo->sum('no_aprobadas'),
+                'rechazadas' => (int) $grupo->sum('rechazadas'),
+                'canceladas' => (int) $grupo->sum('canceladas'),
                 'no_remunerados' => (int) $grupo->sum('no_remunerados'),
                 'dias' => round((float) $grupo->sum('dias'), 2),
                 'horas' => round((float) $grupo->sum('horas'), 2),
@@ -193,6 +200,7 @@ class PermisoTableroService
             SUM(s.estado = 'aprobada') AS aprobadas,
             SUM(s.estado = 'rechazada') AS rechazadas,
             SUM(s.estado = 'cancelada') AS canceladas,
+            SUM(s.estado = 'cancelada' AND s.th_user_id IS NOT NULL) AS canceladas_aprobadas,
             SUM(s.estado = 'aprobada' AND s.remunerado = 1) AS remunerados,
             SUM(s.estado = 'aprobada' AND s.remunerado = 0) AS no_remunerados,
             " . self::DIAS_SQL . ' AS dias,
@@ -211,6 +219,7 @@ class PermisoTableroService
             'aprobadas' => (int) $p->aprobadas,
             'rechazadas' => (int) $p->rechazadas,
             'canceladas' => (int) $p->canceladas,
+            'canceladas_aprobadas' => (int) $p->canceladas_aprobadas,
             'remunerados' => (int) $p->remunerados,
             'no_remunerados' => (int) $p->no_remunerados,
             'dias' => round((float) $p->dias, 2),

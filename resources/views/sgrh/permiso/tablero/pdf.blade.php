@@ -21,7 +21,7 @@
             <td><div class="r">Pendientes del jefe (hoy)</div><div class="v">{{ $k['pendiente_jefe'] }}</div></td>
             <td><div class="r">Pendientes de TH (hoy)</div><div class="v">{{ $k['pendiente_th'] }}</div></td>
             <td><div class="r">Aprobadas</div><div class="v">{{ $k['aprobadas'] }}</div><div class="n">{{ $k['remunerados'] }} remun. · {{ $k['no_remunerados'] }} no remun.</div></td>
-            <td><div class="r">Rechazadas</div><div class="v">{{ $k['rechazadas'] }}</div><div class="n">{{ $k['canceladas'] }} canceladas</div></td>
+            <td><div class="r">Rechazadas</div><div class="v">{{ $k['rechazadas'] }}</div><div class="n">{{ $k['canceladas'] }} canceladas{{ $k['canceladas_aprobadas'] ? " ({$k['canceladas_aprobadas']} tras aprobar)" : '' }}</div></td>
             <td><div class="r">Ausencia por permisos</div><div class="v">{{ $num($k['dias']) }} d · {{ $num($k['horas']) }} h</div><div class="n">{{ $k['personas'] }} persona(s)</div></td>
         </tr>
     </table>

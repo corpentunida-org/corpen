@@ -9,7 +9,7 @@
                 ['Pendientes del jefe', $k['pendiente_jefe'], 'Hoy, sin importar fechas', $colores['pendiente_jefe']],
                 ['Pendientes de Talento Humano', $k['pendiente_th'], 'Hoy, sin importar fechas', $colores['pendiente_th']],
                 ['Aprobadas', $k['aprobadas'], $k['remunerados'] . ' remuneradas · ' . $k['no_remunerados'] . ' no remuneradas', $colores['aprobada']],
-                ['Rechazadas', $k['rechazadas'], $k['canceladas'] . ' canceladas', $colores['rechazada']],
+                ['Rechazadas', $k['rechazadas'], $k['canceladas'] . ' canceladas' . ($k['canceladas_aprobadas'] ? " ({$k['canceladas_aprobadas']} tras aprobar)" : ''), $colores['rechazada']],
                 ['Ausencia por permisos', $num($k['dias']) . ' d · ' . $num($k['horas']) . ' h', $k['personas'] . ' persona(s) · solo aprobados', null],
     ];
 @endphp

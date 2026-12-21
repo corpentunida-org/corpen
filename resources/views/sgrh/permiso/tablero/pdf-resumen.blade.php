@@ -27,7 +27,7 @@
 
     <table class="kpis">
         <tr>
-            <td><div class="r">Solicitudes del periodo</div><div class="v">{{ $k['total'] }}</div><div class="n">{{ $k['rechazadas'] }} rechazadas · {{ $k['canceladas'] }} canceladas</div></td>
+            <td><div class="r">Solicitudes del periodo</div><div class="v">{{ $k['total'] }}</div><div class="n">{{ $k['rechazadas'] }} rechazadas · {{ $k['canceladas'] }} canceladas{{ $k['canceladas_aprobadas'] ? " ({$k['canceladas_aprobadas']} tras aprobar)" : '' }}</div></td>
             <td><div class="r">Aprobadas</div><div class="v">{{ $k['aprobadas'] }}</div><div class="n">{{ $k['remunerados'] }} remun. · {{ $k['no_remunerados'] }} no remun.</div></td>
             <td><div class="r">Ausencia aprobada</div><div class="v">{{ $num($k['dias']) }} d · {{ $num($k['horas']) }} h</div><div class="n">{{ $k['personas'] }} persona(s)</div></td>
         </tr>

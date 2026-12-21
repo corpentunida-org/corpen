@@ -107,7 +107,7 @@ class PermisoSolicitudController extends Controller
             'solicitud' => $permiso,
             'puedeJefe' => $this->servicio->puedeResolverJefe($user, $permiso),
             'puedeTh' => $this->servicio->puedeResolverTh($user, $permiso),
-            'puedeCancelar' => $propia && $permiso->estaPendiente(),
+            'puedeCancelar' => $this->servicio->puedeCancelar($user, $permiso),
             'puedeAdjuntar' => $permiso->estaPendiente() && ($propia || $this->servicio->esTalentoHumano($user)),
             'aprobadorJefe' => $permiso->estado === 'pendiente_jefe' ? $this->servicio->aprobadorJefe($permiso->empleado) : null,
         ]);
@@ -122,7 +122,10 @@ class PermisoSolicitudController extends Controller
 
         return response()->json([
             'pendientes_count' => $pendientes->count(),
-            'pendientes' => $pendientes->take(5)->map(fn (PermisoSolicitud $s) => [
+            // Todos los ids pendientes: el navegador avisa de nuevo cuando aparece uno que no había visto.
+            'ids' => $pendientes->pluck('id')->values(),
+            'pendientes' => $pendientes->take(10)->map(fn (PermisoSolicitud $s) => [
+                'id' => $s->id,
                 'nombre' => $s->empleado->nombre_apellidos,
                 'detalle' => $s->tipo->nombre . ' · ' . $s->fechas_texto,
                 'estado' => $s->estado_texto,
@@ -197,10 +200,12 @@ class PermisoSolicitudController extends Controller
         return back()->with('success', 'Permiso rechazado.');
     }
 
-    public function cancelar(PermisoSolicitud $permiso)
+    public function cancelar(Request $request, PermisoSolicitud $permiso)
     {
-        if (!$this->servicio->cancelar(Auth::user(), $permiso)) {
-            return back()->with('error', 'Este permiso ya no se puede cancelar.');
+        $datos = $request->validate(['motivo_cancelacion' => ['required', 'string', 'max:1000']],
+            ['motivo_cancelacion.required' => 'Indica por qué cancelas el permiso.']);
+        if (!$this->servicio->cancelar(Auth::user(), $permiso, $datos['motivo_cancelacion'])) {
+            return back()->with('error', 'Este permiso ya no se puede cancelar: ya empezó o ya fue resuelto.');
         }
 
         return back()->with('success', 'Permiso cancelado.');

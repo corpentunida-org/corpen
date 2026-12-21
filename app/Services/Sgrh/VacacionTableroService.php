@@ -88,7 +88,9 @@ class VacacionTableroService
 
     public function resumen(?array $alcance, array $f, bool $refrescar = false): array
     {
-        $clave = 'sgrh:vacaciones:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString()]));
+        // Con la "versión" de las solicitudes en la clave, un cambio (aprobar, rechazar…) se ve de inmediato.
+        $version = VacacionSolicitud::query()->selectRaw('COUNT(*) AS n, MAX(updated_at) AS u')->first();
+        $clave = 'sgrh:vacaciones:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString(), $version?->n, $version?->u]));
         if ($refrescar) {
             Cache::forget($clave);
         }

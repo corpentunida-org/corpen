@@ -10,7 +10,7 @@
     $celdaMes = fn ($m) => ($m['dias'] || $m['horas'])
         ? trim(($m['dias'] ? $num($m['dias']) . ' d' : '') . ($m['dias'] && $m['horas'] ? ' · ' : '') . ($m['horas'] ? $num($m['horas']) . ' h' : ''))
         : '—';
-    $cols = 8 + count($meses);
+    $cols = 9 + count($meses);
 @endphp
 @if ($grupos->isEmpty())
     <p class="{{ $pdf ? '' : 'text-muted text-center py-4 mb-0' }}">Sin solicitudes en el periodo.</p>
@@ -23,7 +23,8 @@
                 <th class="{{ $der }}">Solic.</th>
                 <th class="{{ $der }}">Aprob.</th>
                 <th class="{{ $der }}">Pend.</th>
-                <th class="{{ $der }}">Rech./canc.</th>
+                <th class="{{ $der }}">Rech.</th>
+                <th class="{{ $der }}">Canc.</th>
                 <th class="{{ $der }}">No remun.</th>
                 <th class="{{ $der }}">Días</th>
                 <th class="{{ $der }}">Horas</th>
@@ -39,7 +40,8 @@
                         <td class="{{ $der }}">{{ $p['solicitudes'] }}</td>
                         <td class="{{ $der }}">{{ $p['aprobadas'] }}</td>
                         <td class="{{ $der }}">{{ $p['pendientes'] ?: '' }}</td>
-                        <td class="{{ $der }}">{{ $p['no_aprobadas'] ?: '' }}</td>
+                        <td class="{{ $der }}">{{ $p['rechazadas'] ?: '' }}</td>
+                        <td class="{{ $der }}">{{ $p['canceladas'] ?: '' }}</td>
                         <td class="{{ $der }}">{{ $p['no_remunerados'] ?: '' }}</td>
                         <td class="{{ $der }}"><strong>{{ $num($p['dias']) }}</strong></td>
                         <td class="{{ $der }}">{{ $num($p['horas']) }}</td>
@@ -52,7 +54,8 @@
                         <td class="{{ $der }}">{{ $filas->sum('solicitudes') }}</td>
                         <td class="{{ $der }}">{{ $filas->sum('aprobadas') }}</td>
                         <td class="{{ $der }}">{{ $filas->sum('pendientes') ?: '' }}</td>
-                        <td class="{{ $der }}">{{ $filas->sum('no_aprobadas') ?: '' }}</td>
+                        <td class="{{ $der }}">{{ $filas->sum('rechazadas') ?: '' }}</td>
+                        <td class="{{ $der }}">{{ $filas->sum('canceladas') ?: '' }}</td>
                         <td class="{{ $der }}">{{ $filas->sum('no_remunerados') ?: '' }}</td>
                         <td class="{{ $der }}">{{ $num($filas->sum('dias')) }}</td>
                         <td class="{{ $der }}">{{ $num($filas->sum('horas')) }}</td>
@@ -68,7 +71,8 @@
                 <td class="{{ $der }}">{{ $todas->sum('solicitudes') }}</td>
                 <td class="{{ $der }}">{{ $todas->sum('aprobadas') }}</td>
                 <td class="{{ $der }}">{{ $todas->sum('pendientes') }}</td>
-                <td class="{{ $der }}">{{ $todas->sum('no_aprobadas') }}</td>
+                <td class="{{ $der }}">{{ $todas->sum('rechazadas') }}</td>
+                <td class="{{ $der }}">{{ $todas->sum('canceladas') }}</td>
                 <td class="{{ $der }}">{{ $todas->sum('no_remunerados') }}</td>
                 <td class="{{ $der }}">{{ $num($todas->sum('dias')) }}</td>
                 <td class="{{ $der }}">{{ $num($todas->sum('horas')) }}</td>

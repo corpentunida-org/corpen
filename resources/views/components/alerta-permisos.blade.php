@@ -1,7 +1,8 @@
 {{--
     Alerta de permisos laborales por resolver (barra superior), al estilo del Centro de Soportes:
-    ícono con contador que lleva a la bandeja y, al abrir la aplicación (una vez por sesión del
-    navegador), un aviso con la lista y el acceso directo a gestionar.
+    ícono con contador y submenú de acceso rápido (cada pendiente lleva a su solicitud); mientras haya pendientes el ícono pulsa y el contador
+    late. El aviso con la lista y el acceso directo a gestionar sale al abrir la aplicación y otra vez
+    cada vez que llega una solicitud nueva (ids ya vistos en sessionStorage), marcándola «Nueva».
     Solo para quien resuelve: el jefe (aprobador) y Talento Humano con sgrh.permiso.th.correo.
 --}}
 @php
@@ -15,19 +16,63 @@
     }
 @endphp
 @if ($mostrarAlertaPermisos)
-    <div class="nxl-h-item me-2" id="alertaPermisosComponent">
-        <a href="{{ route('sgrh.permiso.solicitud.bandeja', ['estado' => 'pendientes']) }}" class="nxl-head-link position-relative"
-            id="alertaPermisosBoton" title="Permisos laborales por aprobar" aria-label="Permisos laborales por aprobar">
+    <style>
+        /* Mismo llamado de atención que el ícono de Soportes, en el color de permisos. */
+        #alertaPermisosBoton .notification-bell { color: #c2410c; }
+        @keyframes permisosPulsoAtencion {
+            0%, 100% { transform: scale(1); }
+            25% { transform: scale(2.4); }
+            50% { transform: scale(1); }
+            75% { transform: scale(2.1); }
+        }
+        #alertaPermisosBoton .notification-bell.pulso-atencion-permisos { display: inline-block; animation: permisosPulsoAtencion 1.4s ease-in-out 2; }
+        @keyframes permisosLatido {
+            0% { box-shadow: 0 0 0 0 rgba(194, 65, 12, .6); }
+            70% { box-shadow: 0 0 0 8px rgba(194, 65, 12, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0); }
+        }
+        #contadorPermisos.latido-permisos { animation: permisosLatido 2s infinite; }
+    </style>
+    <div class="dropdown nxl-h-item me-2" id="alertaPermisosComponent">
+        <div class="nxl-head-link position-relative" id="alertaPermisosBoton" data-bs-toggle="dropdown" role="button"
+            aria-haspopup="true" aria-expanded="false" title="Permisos laborales por aprobar" aria-label="Permisos laborales por aprobar">
             <i class="feather-calendar notification-bell"></i>
             <span class="badge bg-danger nxl-h-badge d-none" id="contadorPermisos" aria-label="Permisos por aprobar"></span>
-        </a>
+        </div>
+        {{-- Submenú de acceso rápido: cada pendiente lleva directo a su solicitud. --}}
+        <div class="dropdown-menu dropdown-menu-end nxl-h-dropdown p-0" aria-labelledby="alertaPermisosBoton" style="width: 340px; max-width: 92vw;">
+            <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
+                <h6 class="fw-bold mb-0">Permisos laborales</h6>
+                <span class="badge bg-soft-warning text-warning" id="permisosMenuTotal">0 por aprobar</span>
+            </div>
+            <div id="permisosMenuLista" style="max-height: 320px; overflow-y: auto;">
+                <div class="text-center text-muted small py-4">Cargando…</div>
+            </div>
+            <div class="d-flex border-top">
+                <a href="{{ route('sgrh.permiso.solicitud.bandeja', ['estado' => 'pendientes']) }}" id="permisosMenuBandeja"
+                    class="flex-fill text-center py-2 small fw-semibold text-primary">Ver todos los pendientes</a>
+                <a href="{{ route('sgrh.permiso.solicitud.bandeja', ['estado' => 'todos']) }}"
+                    class="flex-fill text-center py-2 small text-muted border-start">Ir a Aprobar permisos</a>
+            </div>
+        </div>
     </div>
 
     <script>
         (function () {
             const URL_ALERTAS = @json(route('sgrh.permiso.alertas'));
-            const CLAVE_SESION = 'permisos_alerta_vista_{{ auth()->id() }}';
+            // Ids de solicitudes ya avisadas en esta sesión del navegador: el aviso vuelve a salir
+            // solo cuando llega una que no estaba (cada solicitud nueva se avisa una vez).
+            const CLAVE_VISTOS = 'permisos_alerta_ids_{{ auth()->id() }}';
+            const SONDEO_MS = 2 * 60 * 1000;
             let datos = null;
+            let avisoEnCurso = false;
+
+            function vistos() {
+                try { return new Set(JSON.parse(sessionStorage.getItem(CLAVE_VISTOS) || '[]')); } catch (e) { return new Set(); }
+            }
+            function guardarVistos(ids) {
+                try { sessionStorage.setItem(CLAVE_VISTOS, JSON.stringify(ids)); } catch (e) { /* sin almacenamiento */ }
+            }
 
             function pintarContador(n) {
                 const badge = document.getElementById('contadorPermisos');
@@ -35,7 +80,44 @@
                 if (!badge || !boton) { return; }
                 badge.textContent = n > 99 ? '99+' : String(n);
                 badge.classList.toggle('d-none', n <= 0);
+                badge.classList.toggle('latido-permisos', n > 0);
                 boton.title = n > 0 ? `${n} permiso(s) laboral(es) por aprobar` : 'Permisos laborales por aprobar';
+            }
+
+            // Pulso del ícono (como el de Soportes) cada vez que se consulta y hay pendientes.
+            function pulsar() {
+                const icono = document.querySelector('#alertaPermisosBoton .notification-bell');
+                if (!icono) { return; }
+                icono.classList.remove('pulso-atencion-permisos');
+                void icono.offsetWidth;   // reinicia la animación
+                icono.classList.add('pulso-atencion-permisos');
+                setTimeout(() => icono.classList.remove('pulso-atencion-permisos'), 3000);
+            }
+
+            // Submenú del ícono: lista de pendientes con acceso directo a cada una.
+            function pintarMenu(d) {
+                const lista = document.getElementById('permisosMenuLista');
+                const total = document.getElementById('permisosMenuTotal');
+                const bandeja = document.getElementById('permisosMenuBandeja');
+                if (!lista) { return; }
+                const n = d.pendientes_count || 0;
+                if (total) { total.textContent = `${n} por aprobar`; }
+                if (bandeja && d.bandeja_url) { bandeja.href = d.bandeja_url; }
+                if (n === 0) {
+                    lista.innerHTML = '<div class="text-center text-muted small py-4"><i class="feather-check-circle d-block fs-4 mb-1"></i>No tienes permisos por aprobar.</div>';
+                    return;
+                }
+                const ya = vistos();
+                lista.innerHTML = d.pendientes.map(p => `
+                    <a href="${escapar(p.url)}" class="d-block px-3 py-2 border-bottom text-decoration-none" style="color:inherit;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <span class="fw-semibold small text-dark">#${p.id} · ${escapar(p.nombre)}</span>
+                            ${ya.has(p.id) ? '' : '<span class="badge" style="background:#c2410c; font-size:10px;">Nueva</span>'}
+                        </div>
+                        <div class="text-muted" style="font-size:11.5px;">${escapar(p.detalle)}</div>
+                        <div style="font-size:11px; color:#c2410c; font-weight:600;">${escapar(p.estado)}</div>
+                    </a>`).join('')
+                    + (n > d.pendientes.length ? `<div class="text-center text-muted small py-2">y ${n - d.pendientes.length} más…</div>` : '');
             }
 
             function escapar(t) {
@@ -44,30 +126,37 @@
                 return d.innerHTML;
             }
 
-            // Aviso al abrir la aplicación: una vez por sesión del navegador y solo si hay pendientes.
             function avisar(intentos) {
-                if (!datos || datos.pendientes_count <= 0 || typeof Swal === 'undefined') { return; }
-                try { if (sessionStorage.getItem(CLAVE_SESION)) { return; } } catch (e) { /* sin almacenamiento */ }
+                if (!datos || datos.pendientes_count <= 0 || typeof Swal === 'undefined' || avisoEnCurso) { return; }
+                const ya = vistos();
+                const nuevos = (datos.ids || []).filter(id => !ya.has(id));
+                if (nuevos.length === 0) { return; }
                 // Si ya hay otro aviso abierto (Soportes, Interacciones) se espera a que se cierre.
                 if (Swal.isVisible && Swal.isVisible()) {
                     if (intentos < 20) { setTimeout(() => avisar(intentos + 1), 3000); }
                     return;
                 }
-                try { sessionStorage.setItem(CLAVE_SESION, '1'); } catch (e) { /* sin almacenamiento */ }
+                avisoEnCurso = true;
+                guardarVistos(datos.ids || []);
+                pintarMenu(datos);   // quita la marca «Nueva» del submenú
 
                 const n = datos.pendientes_count;
+                const esNueva = new Set(nuevos);
                 const items = datos.pendientes.map(p => `
-                    <div style="text-align:left; padding:8px 10px; margin-bottom:6px; background:#fff; border:1px solid #f1f1f1; border-left:3px solid #FFB500; border-radius:6px;">
-                        <div style="font-size:13px; font-weight:600; color:#212529;">${escapar(p.nombre)}</div>
+                    <div style="text-align:left; padding:8px 10px; margin-bottom:6px; background:${esNueva.has(p.id) ? '#fff7ed' : '#fff'}; border:1px solid #f1f1f1; border-left:3px solid ${esNueva.has(p.id) ? '#c2410c' : '#FFB500'}; border-radius:6px;">
+                        <div style="font-size:13px; font-weight:600; color:#212529;">${escapar(p.nombre)}${esNueva.has(p.id) ? ' <span style="background:#c2410c; color:#fff; font-size:10px; padding:1px 6px; border-radius:8px; margin-left:4px;">Nueva</span>' : ''}</div>
                         <div style="font-size:11.5px; color:#6c757d; margin-top:2px;">${escapar(p.detalle)} · <span style="color:#09165D; font-weight:700;">${escapar(p.estado)}</span></div>
                     </div>`).join('');
                 const mas = n > datos.pendientes.length ? `<div style="text-align:center; font-size:12px; color:#6c757d;">y ${n - datos.pendientes.length} más...</div>` : '';
+                const subtitulo = nuevos.length === n
+                    ? `Tienes ${n} permiso(s) esperando tu aprobación`
+                    : `${nuevos.length} solicitud(es) nueva(s) · ${n} en total esperando tu aprobación`;
 
                 Swal.fire({
                     html: `
                         <div style="margin:-20px -24px 16px -24px; padding:16px 24px 14px 24px; background:linear-gradient(135deg,#09165D 0%,#1d3a8a 60%,#2563eb 100%); color:#fff; border-radius:8px 8px 0 0;">
                             <div style="font-weight:700; font-size:16px;">Permisos laborales</div>
-                            <div style="font-size:12px; opacity:.85; margin-top:2px;">Tienes ${n} permiso(s) esperando tu aprobación</div>
+                            <div style="font-size:12px; opacity:.85; margin-top:2px;">${subtitulo}</div>
                         </div>
                         <div style="max-height:240px; overflow-y:auto; padding:0 2px;">${items}${mas}</div>
                     `,
@@ -81,29 +170,35 @@
                     width: 420,
                     padding: '20px 24px 24px 24px',
                 }).then((r) => {
+                    avisoEnCurso = false;
                     if (r.isConfirmed) {
-                        window.location.href = datos.unica_url || datos.bandeja_url;
+                        // Una sola nueva: directo a ella; si no, a la bandeja de pendientes.
+                        const una = nuevos.length === 1 ? datos.pendientes.find(p => p.id === nuevos[0]) : null;
+                        window.location.href = (una && una.url) || datos.unica_url || datos.bandeja_url;
                     }
                 });
             }
 
-            function consultar(conAviso) {
+            function consultar() {
                 fetch(URL_ALERTAS, { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }, silent: true })
                     .then(r => r.ok ? r.json() : null)
                     .then(d => {
                         if (!d) { return; }
                         datos = d;
-                        pintarContador(d.pendientes_count || 0);
-                        const boton = document.getElementById('alertaPermisosBoton');
-                        if (boton && d.bandeja_url) { boton.href = d.unica_url || d.bandeja_url; }
-                        if (conAviso) { setTimeout(() => avisar(0), 1500); }   // deja pasar primero los avisos de Soportes
+                        const n = d.pendientes_count || 0;
+                        pintarContador(n);
+                        pintarMenu(d);
+                        if (n > 0) {
+                            pulsar();
+                            setTimeout(() => avisar(0), 1500);   // deja pasar primero los avisos de Soportes
+                        }
                     })
                     .catch(() => { /* sin conexión: se reintenta en el siguiente sondeo */ });
             }
 
             document.addEventListener('DOMContentLoaded', function () {
-                consultar(true);
-                setInterval(() => consultar(false), 5 * 60 * 1000);
+                consultar();
+                setInterval(consultar, SONDEO_MS);
             });
         })();
     </script>

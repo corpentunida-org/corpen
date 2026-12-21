@@ -67,6 +67,11 @@
                 @if ($s->estado === 'rechazada' && $s->motivo_rechazo)
                     <div class="col-12"><p class="text-danger small mb-0">Motivo del rechazo: {{ $s->motivo_rechazo }}</p></div>
                 @endif
+                @if ($s->estado === 'cancelada')
+                    <div class="col-12"><p class="text-secondary small mb-0">
+                        Cancelado por el colaborador{{ $s->canceladaTrasAprobar() ? ' después de aprobado' : '' }}{{ $s->cancelada_fecha ? ' el ' . $s->cancelada_fecha->format('d/m/Y H:i') : '' }}{{ $s->motivo_cancelacion ? ': ' . $s->motivo_cancelacion : '.' }}
+                    </p></div>
+                @endif
             </div>
         </div>
     </div>
@@ -104,11 +109,7 @@
                     <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalRechazar"><i class="bi bi-x-circle"></i> Rechazar</button>
                 @endif
                 @if ($puedeCancelar)
-                    <form action="{{ route('sgrh.permiso.solicitud.cancelar', $s) }}" method="POST" class="d-inline" onsubmit="return confirm('¿Cancelar este permiso?');">
-                        @csrf
-                        @method('PUT')
-                        <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-x-lg"></i> Cancelar mi solicitud</button>
-                    </form>
+                    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#modalCancelar"><i class="bi bi-x-lg"></i> {{ $s->estado === 'aprobada' ? 'Cancelar mi permiso' : 'Cancelar mi solicitud' }}</button>
                 @endif
             </div>
         </div>
@@ -168,6 +169,28 @@
                         <textarea name="motivo_rechazo" class="form-control" rows="3" maxlength="1000" required></textarea>
                     </div>
                     <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-danger">Rechazar</button></div>
+                </form>
+            </div></div>
+        </div>
+    @endif
+    @if ($puedeCancelar)
+        <div class="modal fade" id="modalCancelar" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog"><div class="modal-content">
+                <form method="POST" action="{{ route('sgrh.permiso.solicitud.cancelar', $s) }}">
+                    @csrf @method('PUT')
+                    <div class="modal-header"><h5 class="modal-title">Cancelar permiso #{{ $s->id }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                    <div class="modal-body">
+                        <p class="small text-muted">
+                            @if ($s->estado === 'aprobada')
+                                El permiso ya está aprobado. Al cancelarlo deja de contar como ausencia y se avisa a Talento Humano y a tu jefe. Si necesitas permiso en otra fecha, crea una solicitud nueva.
+                            @else
+                                La solicitud sale de la bandeja de aprobación y se avisa a quien la tenía pendiente.
+                            @endif
+                        </p>
+                        <label class="form-label fw-bold small text-uppercase">Motivo de la cancelación</label>
+                        <textarea name="motivo_cancelacion" class="form-control" rows="3" maxlength="1000" required placeholder="Ej.: la reunión se movió para otra fecha"></textarea>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Volver</button><button class="btn btn-danger">Cancelar el permiso</button></div>
                 </form>
             </div></div>
         </div>
