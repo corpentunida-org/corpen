@@ -99,10 +99,15 @@ class PermisoTableroService
             ->sort(fn ($a, $b) => strcoll(mb_strtoupper($a), mb_strtoupper($b)))->all();
     }
 
-    /** KPIs, tendencia, distribución por tipo y ranking de áreas, cacheados unos minutos. */
+    /**
+     * KPIs, tendencia, distribución por tipo y ranking de áreas, cacheados unos minutos. La clave
+     * lleva la "versión" de las solicitudes (cuántas hay y su última modificación): al crear, aprobar,
+     * rechazar o cancelar una, el tablero se recalcula de inmediato en vez de esperar la caché.
+     */
     public function resumen(?array $alcance, array $f, bool $refrescar = false): array
     {
-        $clave = 'sgrh:permisos:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString()]));
+        $version = PermisoSolicitud::query()->selectRaw('COUNT(*) AS n, MAX(updated_at) AS u')->first();
+        $clave = 'sgrh:permisos:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString(), $version?->n, $version?->u]));
         if ($refrescar) {
             Cache::forget($clave);
         }

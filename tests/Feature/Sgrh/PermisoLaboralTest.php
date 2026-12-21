@@ -661,10 +661,25 @@ class PermisoLaboralTest extends TestCase
         $this->assertStringStartsWith('Días Nov', $hoja[0][10]);
     }
 
+    public function test_el_tablero_refleja_de_inmediato_un_rechazo_de_talento_humano(): void
+    {
+        $s = $this->permiso($this->pedro, 'pendiente_th', '2026-12-22', '2026-12-22');
+        $svc = app(\App\Services\Sgrh\PermisoTableroService::class);
+        $f = $svc->filtros(['mes' => '2026-12']);
+        $antes = $svc->resumen(null, $f)['kpis'];   // queda en caché
+
+        $this->travel(1)->seconds();
+        $this->actingAs($this->th)->put(route('sgrh.permiso.solicitud.rechazar', $s), ['motivo_rechazo' => 'Soporte inválido'])->assertSessionHas('success');
+
+        $despues = $svc->resumen(null, $f)['kpis'];   // sin «Actualizar»: la caché ya no sirve
+        $this->assertSame($antes['pendiente_th'] - 1, $despues['pendiente_th']);
+        $this->assertSame($antes['rechazadas'] + 1, $despues['rechazadas']);
+    }
+
     public function test_alerta_de_permisos_por_resolver_en_la_barra(): void
     {
         $this->permiso($this->ana, 'pendiente_jefe', '2026-12-21', '2026-12-21');
-        $this->permiso($this->pedro, 'pendiente_th', '2026-12-22', '2026-12-22');
+        $dePedro = $this->permiso($this->pedro, 'pendiente_th', '2026-12-22', '2026-12-22');
         $this->permiso($this->ana, 'aprobada', '2026-12-01', '2026-12-01');
 
         // Jefa: solo la de su equipo en su paso; acceso directo a esa solicitud.
@@ -677,6 +692,15 @@ class PermisoLaboralTest extends TestCase
         $t = $this->actingAs($this->th)->getJson(route('sgrh.permiso.alertas'))->assertOk();
         $this->assertSame(1, $t->json('pendientes_count'));
         $this->assertStringContainsString('estado=pendiente_th', $t->json('bandeja_url'));
+        $this->assertSame([$dePedro->id], $t->json('ids'));
+        $this->assertSame($dePedro->id, $t->json('pendientes.0.id'));
+
+        // Cada solicitud nueva que entra al paso de TH aparece en los ids (el navegador vuelve a avisar).
+        $otra = $this->permiso($this->ana, 'pendiente_th', '2026-12-23', '2026-12-23');
+        $t = $this->actingAs($this->th)->getJson(route('sgrh.permiso.alertas'))->assertOk();
+        $this->assertSame([$dePedro->id, $otra->id], $t->json('ids'));
+        $this->assertSame(2, $t->json('pendientes_count'));
+        $otra->delete();
 
         // Admin con bandeja pero sin correo, y colaborador: sin alerta.
         $this->assertSame(0, $this->actingAs($this->adminTh)->getJson(route('sgrh.permiso.alertas'))->json('pendientes_count'));
@@ -684,6 +708,8 @@ class PermisoLaboralTest extends TestCase
 
         // El ícono solo aparece en la barra de quien resuelve.
         $this->actingAs($this->uJulia)->get(route('sgrh.permiso.solicitud.mis'))->assertOk()->assertSee('alertaPermisosComponent', false);
+        $this->actingAs($this->th)->get(route('sgrh.permiso.solicitud.bandeja'))->assertOk()
+            ->assertSee('alertaPermisosComponent', false)->assertSee('pulso-atencion-permisos', false)->assertSee('permisos_alerta_ids_', false);
         $this->actingAs($this->uPedro)->get(route('sgrh.permiso.solicitud.mis'))->assertOk()->assertDontSee('alertaPermisosComponent', false);
     }
 
