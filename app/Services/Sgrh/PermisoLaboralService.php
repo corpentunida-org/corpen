@@ -98,7 +98,24 @@ class PermisoLaboralService
 
     public function puedeVer(User $user, PermisoSolicitud $s): bool
     {
-        return $this->esPropia($user, $s) || $this->esTalentoHumano($user) || $this->rolDeJefe($user, $s) !== null;
+        return $this->esPropia($user, $s) || $this->esTalentoHumano($user) || $this->rolDeJefe($user, $s) !== null
+            || $this->jefesAInformar($s)->contains('id', $user->id);
+    }
+
+    /**
+     * Jefes que deben enterarse de la aprobación final: el jefe que aprobó el paso 1 y el director
+     * del cargo del colaborador (aunque no haya intervenido). Ambos pueden ver la solicitud y su soporte.
+     *
+     * @return \Illuminate\Support\Collection<int, User>
+     */
+    public function jefesAInformar(PermisoSolicitud $s)
+    {
+        $director = $s->empleado ? $this->resolver->directorDe($s->empleado) : null;
+
+        return collect([
+            $s->jefe_user_id ? User::find($s->jefe_user_id) : null,
+            ($director && $director->id !== $s->empleado_id) ? $director->user : null,
+        ])->filter(fn (?User $u) => $u && !$u->bloqueado && $u->id !== $s->empleado?->user?->id)->unique('id')->values();
     }
 
     /** Bandeja: todas para Talento Humano; para un jefe, las de su equipo directo y extendido. */
@@ -333,6 +350,9 @@ class PermisoLaboralService
             $s->refresh();
             $this->auditoria("Permiso laboral #{$s->id} aprobado por Talento Humano (" . AuditoriaController::refUsuario($user->id) . '), ' . ($remunerado ? 'remunerado' : 'no remunerado'));
             $this->avisar($s, 'resuelta', $s->empleado->user);
+            // El jefe que aprobó y el director del cargo se enteran de la aprobación final.
+            $this->jefesAInformar($s)->reject(fn (User $u) => $u->id === $user->id)
+                ->each(fn (User $u) => $this->avisar($s, 'aprobada_jefe', $u));
         }
 
         return $ok;

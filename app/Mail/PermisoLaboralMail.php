@@ -8,7 +8,7 @@ use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
-/** Aviso de permiso laboral. $paso: 'jefe' (por aprobar), 'th' (por aprobar en TH), 'recibida' (constancia al colaborador), 'resuelta' o 'cancelada' (aviso a jefe / Talento Humano). */
+/** Aviso de permiso laboral. $paso: 'jefe' (por aprobar), 'th' (por aprobar en TH), 'recibida' (constancia al colaborador), 'resuelta', 'cancelada' (aviso a jefe / Talento Humano) o 'aprobada_jefe' (aprobación final, al jefe y al director). */
 class PermisoLaboralMail extends Mailable
 {
     public function __construct(public PermisoSolicitud $solicitud, public string $paso)
@@ -23,6 +23,7 @@ class PermisoLaboralMail extends Mailable
             'th' => "Permiso laboral de {$nombre} pendiente de Talento Humano",
             'recibida' => 'Recibimos tu solicitud de permiso laboral #' . $this->solicitud->id,
             'cancelada' => "{$nombre} canceló el permiso laboral #" . $this->solicitud->id,
+            'aprobada_jefe' => "Permiso laboral de {$nombre} aprobado por Talento Humano",
             default => "Nueva solicitud de permiso laboral de {$nombre}",
         };
 
