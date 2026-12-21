@@ -314,6 +314,7 @@
                                 </a>
                             </div>
                             <x-notifications-base />
+                            <x-alerta-permisos />
                             <x-alertas-interacciones />
                             <div class="nxl-h-item d-none d-sm-flex">
                                 <div class="full-screen-switcher">

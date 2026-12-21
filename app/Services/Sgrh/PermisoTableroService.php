@@ -3,6 +3,7 @@
 namespace App\Services\Sgrh;
 
 use App\Models\Sgrh\Area;
+use App\Models\Sgrh\Empleado;
 use App\Models\Sgrh\PermisoSolicitud;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
@@ -58,11 +59,20 @@ class PermisoTableroService
         return $ids->unique()->sort()->values()->all();
     }
 
-    /** Normaliza los filtros de la petición. Por defecto: mes en curso. */
+    /**
+     * Normaliza los filtros de la petición. Por defecto: mes en curso. «mes» (AAAA-MM) manda sobre
+     * desde/hasta: es el atajo para imprimir el resumen de un mes.
+     */
     public function filtros(array $in): array
     {
-        $desde = !empty($in['desde']) ? Carbon::parse($in['desde'])->startOfDay() : today()->startOfMonth();
-        $hasta = !empty($in['hasta']) ? Carbon::parse($in['hasta'])->startOfDay() : today()->endOfMonth()->startOfDay();
+        $mes = !empty($in['mes']) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $in['mes']) ? $in['mes'] : null;
+        if ($mes) {
+            $desde = Carbon::createFromFormat('Y-m-d', "{$mes}-01")->startOfDay();
+            $hasta = $desde->copy()->endOfMonth()->startOfDay();
+        } else {
+            $desde = !empty($in['desde']) ? Carbon::parse($in['desde'])->startOfDay() : today()->startOfMonth();
+            $hasta = !empty($in['hasta']) ? Carbon::parse($in['hasta'])->startOfDay() : today()->endOfMonth()->startOfDay();
+        }
         if ($hasta->lt($desde)) {
             [$desde, $hasta] = [$hasta, $desde];
         }
@@ -70,16 +80,34 @@ class PermisoTableroService
         return [
             'desde' => $desde->toDateString(),
             'hasta' => $hasta->toDateString(),
+            'mes' => $mes,
             'area' => !empty($in['area']) ? (int) $in['area'] : null,
+            'empleado' => !empty($in['empleado']) ? (int) $in['empleado'] : null,
             'tipo' => !empty($in['tipo']) ? (int) $in['tipo'] : null,
             'estado' => isset(PermisoSolicitud::ESTADOS[$in['estado'] ?? '']) ? $in['estado'] : null,
         ];
     }
 
-    /** KPIs, tendencia, distribución por tipo y ranking de áreas, cacheados unos minutos. */
+    /** Colaboradores con permisos dentro del alcance, para el filtro (id => «Apellidos Nombres»). */
+    public function colaboradores(?array $alcance): array
+    {
+        $ids = DB::table('sgrh_permiso_solicitudes')->when($alcance !== null, fn ($q) => $q->whereIn('empleado_id', $alcance))
+            ->distinct()->pluck('empleado_id');
+
+        return Empleado::with('tercero')->whereIn('id', $ids)->get()
+            ->mapWithKeys(fn (Empleado $e) => [$e->id => $e->nombre_apellidos])
+            ->sort(fn ($a, $b) => strcoll(mb_strtoupper($a), mb_strtoupper($b)))->all();
+    }
+
+    /**
+     * KPIs, tendencia, distribución por tipo y ranking de áreas, cacheados unos minutos. La clave
+     * lleva la "versión" de las solicitudes (cuántas hay y su última modificación): al crear, aprobar,
+     * rechazar o cancelar una, el tablero se recalcula de inmediato en vez de esperar la caché.
+     */
     public function resumen(?array $alcance, array $f, bool $refrescar = false): array
     {
-        $clave = 'sgrh:permisos:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString()]));
+        $version = PermisoSolicitud::query()->selectRaw('COUNT(*) AS n, MAX(updated_at) AS u')->first();
+        $clave = 'sgrh:permisos:tablero:' . md5(json_encode([$alcance, $f, today()->toDateString(), $version?->n, $version?->u]));
         if ($refrescar) {
             Cache::forget($clave);
         }
@@ -89,6 +117,7 @@ class PermisoTableroService
             'tendencia' => $this->tendencia($alcance, $f),
             'tipos' => $this->porTipo($alcance, $f),
             'areas' => $this->rankingAreas($alcance, $f),
+            'personas' => $this->porPersona($alcance, $f),
             'generado' => now()->format('d/m/Y H:i'),
         ]);
     }
@@ -98,7 +127,64 @@ class PermisoTableroService
         return DB::table('sgrh_permiso_solicitudes as s')
             ->when($alcance !== null, fn ($q) => $q->whereIn('s.empleado_id', $alcance))
             ->when($f['area'], fn ($q, $a) => $q->where('s.area_id', $a))
+            ->when($f['empleado'] ?? null, fn ($q, $e) => $q->where('s.empleado_id', $e))
             ->when($f['tipo'], fn ($q, $t) => $q->where('s.permiso_tipo_id', $t));
+    }
+
+    /**
+     * Resumen por persona en el periodo: solicitudes por estado y ausencia aprobada (días/horas),
+     * con el desglose por mes cuando el periodo abarca entre 2 y 12 meses. Ordenado por área y nombre.
+     */
+    public function porPersona(?array $alcance, array $f): array
+    {
+        $filas = $this->enRango($this->permisos($alcance, $f), $f)
+            ->selectRaw("s.empleado_id, s.area_id, DATE_FORMAT(s.fecha_inicio, '%Y-%m') AS mes, COUNT(*) AS solicitudes,
+                SUM(s.estado = 'aprobada') AS aprobadas,
+                SUM(s.estado IN ('pendiente_jefe', 'pendiente_th')) AS pendientes,
+                SUM(s.estado = 'rechazada') AS rechazadas,
+                SUM(s.estado = 'cancelada') AS canceladas,
+                SUM(s.estado = 'aprobada' AND s.remunerado = 0) AS no_remunerados,
+                " . self::DIAS_SQL . ' AS dias, ' . self::HORAS_SQL . ' AS horas')
+            ->groupBy('s.empleado_id', 's.area_id', 'mes')->get();
+
+        $meses = [];
+        $desde = Carbon::parse($f['desde'])->startOfMonth();
+        $hasta = Carbon::parse($f['hasta'])->startOfMonth();
+        if ($desde->lt($hasta) && $desde->diffInMonths($hasta) < 12) {
+            for ($m = $desde->copy(); $m->lte($hasta); $m->addMonth()) {
+                $meses[$m->format('Y-m')] = ucfirst($m->locale('es')->isoFormat('MMM YY'));
+            }
+        }
+
+        $nombres = Empleado::with('tercero')->whereIn('id', $filas->pluck('empleado_id')->unique())->get()->keyBy('id');
+        $areas = Area::whereIn('id', $filas->pluck('area_id')->filter()->unique())->pluck('nombre', 'id');
+
+        $personas = $filas->groupBy(fn ($r) => $r->empleado_id . '|' . $r->area_id)->map(function ($grupo) use ($nombres, $areas, $meses) {
+            $r0 = $grupo->first();
+            $porMes = array_fill_keys(array_keys($meses), ['dias' => 0.0, 'horas' => 0.0]);
+            foreach ($grupo as $r) {
+                if (isset($porMes[$r->mes])) {
+                    $porMes[$r->mes] = ['dias' => round((float) $r->dias, 2), 'horas' => round((float) $r->horas, 2)];
+                }
+            }
+
+            return [
+                'empleado_id' => (int) $r0->empleado_id,
+                'nombre' => $nombres[$r0->empleado_id]?->nombre_apellidos ?? "Colaborador #{$r0->empleado_id}",
+                'area' => $r0->area_id ? ($areas[$r0->area_id] ?? "Área #{$r0->area_id}") : 'Sin área',
+                'solicitudes' => (int) $grupo->sum('solicitudes'),
+                'aprobadas' => (int) $grupo->sum('aprobadas'),
+                'pendientes' => (int) $grupo->sum('pendientes'),
+                'rechazadas' => (int) $grupo->sum('rechazadas'),
+                'canceladas' => (int) $grupo->sum('canceladas'),
+                'no_remunerados' => (int) $grupo->sum('no_remunerados'),
+                'dias' => round((float) $grupo->sum('dias'), 2),
+                'horas' => round((float) $grupo->sum('horas'), 2),
+                'meses' => $porMes,
+            ];
+        })->sort(fn ($a, $b) => [$a['area'], $a['nombre']] <=> [$b['area'], $b['nombre']])->values()->all();
+
+        return ['meses' => $meses, 'filas' => $personas];
     }
 
     private function enRango(Builder $q, array $f): Builder
@@ -114,6 +200,7 @@ class PermisoTableroService
             SUM(s.estado = 'aprobada') AS aprobadas,
             SUM(s.estado = 'rechazada') AS rechazadas,
             SUM(s.estado = 'cancelada') AS canceladas,
+            SUM(s.estado = 'cancelada' AND s.th_user_id IS NOT NULL) AS canceladas_aprobadas,
             SUM(s.estado = 'aprobada' AND s.remunerado = 1) AS remunerados,
             SUM(s.estado = 'aprobada' AND s.remunerado = 0) AS no_remunerados,
             " . self::DIAS_SQL . ' AS dias,
@@ -132,6 +219,7 @@ class PermisoTableroService
             'aprobadas' => (int) $p->aprobadas,
             'rechazadas' => (int) $p->rechazadas,
             'canceladas' => (int) $p->canceladas,
+            'canceladas_aprobadas' => (int) $p->canceladas_aprobadas,
             'remunerados' => (int) $p->remunerados,
             'no_remunerados' => (int) $p->no_remunerados,
             'dias' => round((float) $p->dias, 2),
@@ -203,7 +291,7 @@ class PermisoTableroService
      * Quién tiene permiso entre $desde y $hasta (por defecto, esta semana de lunes a domingo):
      * aprobados o pendientes que se cruzan con el rango. Sin caché: debe ser exacto.
      */
-    public function ausentes(?array $alcance, ?int $area, ?Carbon $desde = null, ?Carbon $hasta = null): array
+    public function ausentes(?array $alcance, ?int $area, ?Carbon $desde = null, ?Carbon $hasta = null, ?int $empleado = null): array
     {
         $desde ??= today()->startOfWeek(Carbon::MONDAY);
         $hasta ??= today()->endOfWeek(Carbon::SUNDAY)->startOfDay();
@@ -214,6 +302,7 @@ class PermisoTableroService
             ->where('fecha_inicio', '<=', $hasta)->where('fecha_fin', '>=', $desde)
             ->when($alcance !== null, fn ($q) => $q->whereIn('empleado_id', $alcance))
             ->when($area, fn ($q, $a) => $q->where('area_id', $a))
+            ->when($empleado, fn ($q, $e) => $q->where('empleado_id', $e))
             ->get()
             ->map(fn (PermisoSolicitud $s) => [
                 'nombre' => $s->empleado->nombre_apellidos, 'area' => $s->area?->nombre ?? 'Sin área',
@@ -241,6 +330,7 @@ class PermisoTableroService
         return PermisoSolicitud::with(['empleado.tercero', 'tipo', 'area', 'jefe', 'talentoHumano'])
             ->when($alcance !== null, fn ($q) => $q->whereIn('empleado_id', $alcance))
             ->when($f['area'], fn ($q, $a) => $q->where('area_id', $a))
+            ->when($f['empleado'] ?? null, fn ($q, $e) => $q->where('empleado_id', $e))
             ->when($f['tipo'], fn ($q, $t) => $q->where('permiso_tipo_id', $t))
             ->when($f['estado'], fn ($q, $e) => $q->where('estado', $e))
             ->whereBetween('fecha_inicio', [$f['desde'], $f['hasta']])
@@ -254,6 +344,7 @@ class PermisoTableroService
         return [
             'Periodo' => Carbon::parse($f['desde'])->format('d/m/Y') . ' a ' . Carbon::parse($f['hasta'])->format('d/m/Y'),
             'Área' => $f['area'] ? (Area::whereKey($f['area'])->value('nombre') ?? '—') : 'Todas',
+            'Colaborador' => !empty($f['empleado']) ? (Empleado::with('tercero')->find($f['empleado'])?->nombre_apellidos ?? '—') : 'Todos',
             'Tipo' => $f['tipo'] ? (\App\Models\Sgrh\PermisoTipo::whereKey($f['tipo'])->value('nombre') ?? '—') : 'Todos',
             'Estado' => $f['estado'] ? PermisoSolicitud::ESTADOS[$f['estado']] : 'Todos',
         ];

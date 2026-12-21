@@ -21,7 +21,7 @@
             <td><div class="r">Pendientes del jefe (hoy)</div><div class="v">{{ $k['pendiente_jefe'] }}</div></td>
             <td><div class="r">Pendientes de TH (hoy)</div><div class="v">{{ $k['pendiente_th'] }}</div></td>
             <td><div class="r">Aprobadas</div><div class="v">{{ $k['aprobadas'] }}</div><div class="n">{{ $k['remunerados'] }} remun. · {{ $k['no_remunerados'] }} no remun.</div></td>
-            <td><div class="r">Rechazadas</div><div class="v">{{ $k['rechazadas'] }}</div><div class="n">{{ $k['canceladas'] }} canceladas</div></td>
+            <td><div class="r">Rechazadas</div><div class="v">{{ $k['rechazadas'] }}</div><div class="n">{{ $k['canceladas'] }} canceladas{{ $k['canceladas_aprobadas'] ? " ({$k['canceladas_aprobadas']} tras aprobar)" : '' }}</div></td>
             <td><div class="r">Ausencia por permisos</div><div class="v">{{ $num($k['dias']) }} d · {{ $num($k['horas']) }} h</div><div class="n">{{ $k['personas'] }} persona(s)</div></td>
         </tr>
     </table>
@@ -54,6 +54,10 @@
                         <tr><td colspan="5">Sin permisos aprobados en el periodo.</td></tr>
                     @endforelse
                 </table>
+
+    <h2>Resumen por persona</h2>
+    <style>tr.grupo td { background: #e6e9f3; color: #09165D; } tr.subtotal td { background: #f3f5fa; font-weight: bold; } tr.total td { background: #09165D; color: #fff; font-weight: bold; }</style>
+    @include('sgrh.permiso.tablero._personas', ['personas' => $resumen['personas'], 'num' => $num, 'pdf' => true])
 
     <h2>Con permiso {{ $ausentesTitulo }} ({{ $ausentes['desde']->format('d/m/Y') }} a {{ $ausentes['hasta']->format('d/m/Y') }})</h2>
     <table>
