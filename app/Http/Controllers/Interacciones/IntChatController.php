@@ -4,8 +4,8 @@ namespace App\Http\Controllers\Interacciones;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
-use App\Models\Interacciones\IntWorkspace;
 use App\Models\Interacciones\IntConversation;
+use App\Models\Interacciones\IntWorkspace;
 
 class IntChatController extends Controller
 {
@@ -15,39 +15,44 @@ class IntChatController extends Controller
      */
     public function index(Request $request)
     {
-        // 1. Cargar todos los espacios de trabajo activos (Columna 1)
-        $workspaces = IntWorkspace::where('status', 'active')->get();
-        
+        $userId = (int) $request->user()->id;
+        $loadUserConversations = static fn ($query) => $query
+            ->forParticipant($userId)
+            ->withCount('messages')
+            ->with(['latestMessage', 'participants.user']);
+
+        // Cargar solo las conversaciones donde el usuario participa.
+        $workspaces = IntWorkspace::where('status', 'active')
+            ->with(['area', 'conversations' => $loadUserConversations])
+            ->get();
+
         $activeWorkspace = null;
         $activeConversation = null;
-        $messages = [];
-        $participants = [];
+        $messages = collect();
+        $participants = collect();
+        $workspaceId = $request->input('workspace_id');
 
-        // 2. Si el usuario seleccionó un Workspace (Columna 2)
-        if ($request->has('workspace_id')) {
-            // Cargamos el workspace con sus conversaciones para listarlas
-            $activeWorkspace = IntWorkspace::with('conversations')->find($request->workspace_id);
+        if ($request->filled('chat_id')) {
+            $activeConversation = IntConversation::forParticipant($userId)
+                ->with([
+                    'messages' => fn ($query) => $query
+                        ->with('user')
+                        ->orderBy('created_at')
+                        ->orderBy('id'),
+                    'participants.user',
+                    'participants.role',
+                ])
+                ->findOrFail($request->input('chat_id'));
+
+            $workspaceId = $activeConversation->workspace_id;
+            $messages = $activeConversation->messages;
+            $participants = $activeConversation->participants;
         }
 
-        // 3. Si el usuario seleccionó una Sala específica (Columna 3)
-        if ($request->has('chat_id')) {
-            // Traemos la conversación con:
-            // - messages.user: para saber quién envió cada mensaje
-            // - participants.user: para la lista de invitados
-            // - participants.role: para saber el rol (Admin, Asesor, etc.) de cada invitado
-            $activeConversation = IntConversation::with([
-                'messages.user', 
-                'participants.user', 
-                'participants.role'
-            ])->find($request->chat_id);
-            
-            if ($activeConversation) {
-                // Seteamos los mensajes para la ventana de chat
-                $messages = $activeConversation->messages;
-                
-                // Seteamos los participantes para ver los datos de los invitados
-                $participants = $activeConversation->participants;
-            }
+        if ($workspaceId !== null && $workspaceId !== '') {
+            $activeWorkspace = IntWorkspace::with([
+                'conversations' => $loadUserConversations,
+            ])->find($workspaceId);
         }
 
         // 4. Enviar todas las variables necesarias a la vista
