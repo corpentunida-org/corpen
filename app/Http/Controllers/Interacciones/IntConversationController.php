@@ -7,10 +7,15 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\Interacciones\IntConversation;
 use App\Models\Interacciones\IntConversationParticipant;
+use App\Models\Interacciones\IntMessage;
 use App\Models\Interacciones\IntRole;
+use App\Models\Interacciones\IntWorkspace;
+use Illuminate\Support\Facades\Auth;
 
 class IntConversationController extends Controller
 {
+    private const DIRECT_MESSAGES_WORKSPACE_ID = 4;
+
     /**
      * Crear una sala contextual vinculada a un modelo (Seguimiento, Interacción, etc.)
      */
@@ -20,17 +25,19 @@ class IntConversationController extends Controller
             'workspace_id' => 'required|exists:int_workspaces,id',
             'name' => 'required|string|max:255',
             'visibility' => 'required|in:internal,external',
-            'chatable_type' => 'nullable|string', 
+            'chatable_type' => 'nullable|string',
             'chatable_id' => 'nullable|integer',
             'user_ids' => 'nullable|array',
             'user_ids.*' => 'exists:users,id',
-            'role_id' => 'required_with:user_ids|exists:int_roles,id' 
+            'role_id' => 'required_with:user_ids|exists:int_roles,id'
         ]);
 
-        $conversation = DB::transaction(function () use ($validated) {
-            
-            $type = (!empty($validated['chatable_type']) && !empty($validated['chatable_id'])) 
-                    ? 'contextual' 
+        $currentUserId = $request->user()->getKey();
+
+        $conversation = DB::transaction(function () use ($validated, $currentUserId) {
+
+            $type = (!empty($validated['chatable_type']) && !empty($validated['chatable_id']))
+                    ? 'contextual'
                     : 'general';
 
             $chat = IntConversation::create([
@@ -47,7 +54,7 @@ class IntConversationController extends Controller
             if ($adminRole) {
                 IntConversationParticipant::create([
                     'conversation_id' => $chat->id,
-                    'user_id' => auth()->id(), 
+                    'user_id' => Auth::id(),
                     'role_id' => $adminRole->id,
                     'joined_at' => now(),
                 ]);
@@ -57,7 +64,7 @@ class IntConversationController extends Controller
                 foreach ($validated['user_ids'] as $invitadoId) {
                     IntConversationParticipant::create([
                         'conversation_id' => $chat->id,
-                        'user_id' => $invitadoId, 
+                        'user_id' => $invitadoId,
                         'role_id' => $validated['role_id'],
                         'joined_at' => now(),
                     ]);
@@ -79,7 +86,7 @@ class IntConversationController extends Controller
     public function usuariosDisponibles()
     {
         return response()->json(
-            \App\Models\User::where('id', '!=', auth()->id())->orderBy('name', 'asc')->get(['id', 'name'])
+            \App\Models\User::where('id', '!=', Auth::id())->orderBy('name', 'asc')->get(['id', 'name'])
         );
     }
 
@@ -92,66 +99,95 @@ class IntConversationController extends Controller
             'target_user_id' => 'required|exists:users,id'
         ]);
 
-        $miId = auth()->id();
-        $suId = $validated['target_user_id'];
+        $miId = (int) $request->user()->getKey();
+        $suId = (int) $validated['target_user_id'];
 
-        if ($miId == $suId) {
+        if ($miId === $suId) {
             return back()->with('error', 'No puedes iniciar un chat privado contigo mismo.');
         }
 
-        // 1. Buscar si ya existe una conversación privada entre estos dos usuarios en el Workspace 1
-        $conversacion = IntConversation::where('type', 'private')
-            ->where('workspace_id', 1) 
-            ->whereHas('participants', function ($q) use ($miId) {
-                $q->where('user_id', $miId);
-            })
-            ->whereHas('participants', function ($q) use ($suId) {
-                $q->where('user_id', $suId);
-            })
-            ->first();
+        $conversacion = DB::transaction(function () use ($miId, $suId) {
+            IntWorkspace::whereKey(self::DIRECT_MESSAGES_WORKSPACE_ID)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        // 2. Si existe, redirigir directamente
-        if ($conversacion) {
-            return redirect()->route('interactions.chat.index', [
-                'workspace_id' => $conversacion->workspace_id,
-                'chat_id' => $conversacion->id
-            ]);
-        }
+            $conversaciones = IntConversation::query()
+                ->where('type', 'private')
+                ->whereHas('participants', fn ($query) => $query->where('user_id', $miId))
+                ->whereHas('participants', fn ($query) => $query->where('user_id', $suId))
+                ->whereDoesntHave('participants', fn ($query) => $query->whereNotIn('user_id', [$miId, $suId]))
+                ->with('participants')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
-        // 3. Si no existe, crearla en una transacción
-        $nuevaSala = DB::transaction(function () use ($miId, $suId) {
+            $chat = $conversaciones->first();
+
+            if ($chat) {
+                $chat->workspace_id = self::DIRECT_MESSAGES_WORKSPACE_ID;
+                $chat->save();
+
+                $participanteIds = [];
+                foreach ($chat->participants as $participante) {
+                    $userId = (int) $participante->user_id;
+                    if (in_array($userId, $participanteIds, true)) {
+                        $participante->delete();
+                        continue;
+                    }
+                    $participanteIds[] = $userId;
+                }
+
+                foreach ($conversaciones->skip(1) as $duplicada) {
+                    IntMessage::where('conversation_id', $duplicada->id)
+                        ->update(['conversation_id' => $chat->id]);
+
+                    foreach ($duplicada->participants as $participante) {
+                        $userId = (int) $participante->user_id;
+                        if (!in_array($userId, $participanteIds, true)) {
+                            IntConversationParticipant::create([
+                                'conversation_id' => $chat->id,
+                                'user_id' => $userId,
+                                'role_id' => $participante->role_id,
+                                'joined_at' => $participante->joined_at,
+                            ]);
+                            $participanteIds[] = $userId;
+                        }
+                    }
+
+                    $duplicada->delete();
+                }
+
+                return $chat;
+            }
+
+            $adminRole = IntRole::where('slug', 'admin')->firstOrFail();
             $chat = IntConversation::create([
-                'workspace_id' => 4, // Workspace dedicado a DMs
+                'workspace_id' => self::DIRECT_MESSAGES_WORKSPACE_ID,
                 'type' => 'private',
                 'visibility' => 'internal',
                 'name' => null, // El nombre se maneja dinámicamente en la vista
             ]);
 
-            $adminRole = IntRole::where('slug', 'admin')->first();
+            IntConversationParticipant::create([
+                'conversation_id' => $chat->id,
+                'user_id' => $miId,
+                'role_id' => $adminRole->id,
+                'joined_at' => now(),
+            ]);
 
-            if ($adminRole) {
-                // Agregar a ambos como administradores de su conversación privada
-                IntConversationParticipant::create([
-                    'conversation_id' => $chat->id,
-                    'user_id' => $miId,
-                    'role_id' => $adminRole->id,
-                    'joined_at' => now(),
-                ]);
-
-                IntConversationParticipant::create([
-                    'conversation_id' => $chat->id,
-                    'user_id' => $suId,
-                    'role_id' => $adminRole->id,
-                    'joined_at' => now(),
-                ]);
-            }
+            IntConversationParticipant::create([
+                'conversation_id' => $chat->id,
+                'user_id' => $suId,
+                'role_id' => $adminRole->id,
+                'joined_at' => now(),
+            ]);
 
             return $chat;
         });
 
         return redirect()->route('interactions.chat.index', [
-            'workspace_id' => 1,
-            'chat_id' => $nuevaSala->id
+            'workspace_id' => $conversacion->workspace_id,
+            'chat_id' => $conversacion->id
         ])->with('success', 'Conversación privada iniciada.');
     }
 
@@ -166,6 +202,11 @@ class IntConversationController extends Controller
             'user_ids.*' => 'exists:users,id',
             'role_id' => 'required|exists:int_roles,id'
         ]);
+
+        $conversation = IntConversation::findOrFail($validated['conversation_id']);
+        if ($conversation->type === 'private') {
+            return back()->with('error', 'No se pueden agregar participantes a un mensaje directo.');
+        }
 
         $agregados = 0;
 
@@ -185,7 +226,7 @@ class IntConversationController extends Controller
             }
         }
 
-        return $agregados > 0 
+        return $agregados > 0
             ? back()->with('success', $agregados . ' participante(s) agregado(s).')
             : back()->with('info', 'Los usuarios ya pertenecen a la sala.');
     }
@@ -196,14 +237,18 @@ class IntConversationController extends Controller
     public function removeParticipant(IntConversationParticipant $participant)
     {
         $currentUserRole = IntConversationParticipant::where('conversation_id', $participant->conversation_id)
-            ->where('user_id', auth()->id())
+            ->where('user_id', Auth::id())
             ->first();
 
         if (!$currentUserRole || $currentUserRole->role->slug !== 'admin') {
             return back()->with('error', 'No tienes permisos de Administrador.');
         }
 
-        if ($participant->user_id === auth()->id()) {
+        if ($participant->conversation->type === 'private') {
+            return back()->with('error', 'No se pueden quitar participantes de un mensaje directo.');
+        }
+
+        if ($participant->user_id === Auth::id()) {
             return back()->with('error', 'No puedes eliminarte a ti mismo.');
         }
 

@@ -2,9 +2,11 @@
 
 namespace App\Models\Interacciones;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 class IntConversation extends Model
@@ -41,5 +43,15 @@ class IntConversation extends Model
     public function messages(): HasMany
     {
         return $this->hasMany(IntMessage::class, 'conversation_id');
+    }
+
+    public function latestMessage(): HasOne
+    {
+        return $this->hasOne(IntMessage::class, 'conversation_id')->latestOfMany();
+    }
+
+    public function scopeForParticipant(Builder $query, int $userId): Builder
+    {
+        return $query->whereHas('participants', fn ($participants) => $participants->where('user_id', $userId));
     }
 }
