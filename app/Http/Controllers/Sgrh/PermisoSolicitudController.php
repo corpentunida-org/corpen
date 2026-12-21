@@ -124,7 +124,7 @@ class PermisoSolicitudController extends Controller
             'pendientes_count' => $pendientes->count(),
             // Todos los ids pendientes: el navegador avisa de nuevo cuando aparece uno que no había visto.
             'ids' => $pendientes->pluck('id')->values(),
-            'pendientes' => $pendientes->take(5)->map(fn (PermisoSolicitud $s) => [
+            'pendientes' => $pendientes->take(10)->map(fn (PermisoSolicitud $s) => [
                 'id' => $s->id,
                 'nombre' => $s->empleado->nombre_apellidos,
                 'detalle' => $s->tipo->nombre . ' · ' . $s->fechas_texto,

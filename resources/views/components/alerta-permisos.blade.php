@@ -1,6 +1,6 @@
 {{--
     Alerta de permisos laborales por resolver (barra superior), al estilo del Centro de Soportes:
-    ícono con contador que lleva a la bandeja; mientras haya pendientes el ícono pulsa y el contador
+    ícono con contador y submenú de acceso rápido (cada pendiente lleva a su solicitud); mientras haya pendientes el ícono pulsa y el contador
     late. El aviso con la lista y el acceso directo a gestionar sale al abrir la aplicación y otra vez
     cada vez que llega una solicitud nueva (ids ya vistos en sessionStorage), marcándola «Nueva».
     Solo para quien resuelve: el jefe (aprobador) y Talento Humano con sgrh.permiso.th.correo.
@@ -33,12 +33,28 @@
         }
         #contadorPermisos.latido-permisos { animation: permisosLatido 2s infinite; }
     </style>
-    <div class="nxl-h-item me-2" id="alertaPermisosComponent">
-        <a href="{{ route('sgrh.permiso.solicitud.bandeja', ['estado' => 'pendientes']) }}" class="nxl-head-link position-relative"
-            id="alertaPermisosBoton" title="Permisos laborales por aprobar" aria-label="Permisos laborales por aprobar">
+    <div class="dropdown nxl-h-item me-2" id="alertaPermisosComponent">
+        <div class="nxl-head-link position-relative" id="alertaPermisosBoton" data-bs-toggle="dropdown" role="button"
+            aria-haspopup="true" aria-expanded="false" title="Permisos laborales por aprobar" aria-label="Permisos laborales por aprobar">
             <i class="feather-calendar notification-bell"></i>
             <span class="badge bg-danger nxl-h-badge d-none" id="contadorPermisos" aria-label="Permisos por aprobar"></span>
-        </a>
+        </div>
+        {{-- Submenú de acceso rápido: cada pendiente lleva directo a su solicitud. --}}
+        <div class="dropdown-menu dropdown-menu-end nxl-h-dropdown p-0" aria-labelledby="alertaPermisosBoton" style="width: 340px; max-width: 92vw;">
+            <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
+                <h6 class="fw-bold mb-0">Permisos laborales</h6>
+                <span class="badge bg-soft-warning text-warning" id="permisosMenuTotal">0 por aprobar</span>
+            </div>
+            <div id="permisosMenuLista" style="max-height: 320px; overflow-y: auto;">
+                <div class="text-center text-muted small py-4">Cargando…</div>
+            </div>
+            <div class="d-flex border-top">
+                <a href="{{ route('sgrh.permiso.solicitud.bandeja', ['estado' => 'pendientes']) }}" id="permisosMenuBandeja"
+                    class="flex-fill text-center py-2 small fw-semibold text-primary">Ver todos los pendientes</a>
+                <a href="{{ route('sgrh.permiso.solicitud.bandeja', ['estado' => 'todos']) }}"
+                    class="flex-fill text-center py-2 small text-muted border-start">Ir a Aprobar permisos</a>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -78,6 +94,32 @@
                 setTimeout(() => icono.classList.remove('pulso-atencion-permisos'), 3000);
             }
 
+            // Submenú del ícono: lista de pendientes con acceso directo a cada una.
+            function pintarMenu(d) {
+                const lista = document.getElementById('permisosMenuLista');
+                const total = document.getElementById('permisosMenuTotal');
+                const bandeja = document.getElementById('permisosMenuBandeja');
+                if (!lista) { return; }
+                const n = d.pendientes_count || 0;
+                if (total) { total.textContent = `${n} por aprobar`; }
+                if (bandeja && d.bandeja_url) { bandeja.href = d.bandeja_url; }
+                if (n === 0) {
+                    lista.innerHTML = '<div class="text-center text-muted small py-4"><i class="feather-check-circle d-block fs-4 mb-1"></i>No tienes permisos por aprobar.</div>';
+                    return;
+                }
+                const ya = vistos();
+                lista.innerHTML = d.pendientes.map(p => `
+                    <a href="${escapar(p.url)}" class="d-block px-3 py-2 border-bottom text-decoration-none" style="color:inherit;">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <span class="fw-semibold small text-dark">#${p.id} · ${escapar(p.nombre)}</span>
+                            ${ya.has(p.id) ? '' : '<span class="badge" style="background:#c2410c; font-size:10px;">Nueva</span>'}
+                        </div>
+                        <div class="text-muted" style="font-size:11.5px;">${escapar(p.detalle)}</div>
+                        <div style="font-size:11px; color:#c2410c; font-weight:600;">${escapar(p.estado)}</div>
+                    </a>`).join('')
+                    + (n > d.pendientes.length ? `<div class="text-center text-muted small py-2">y ${n - d.pendientes.length} más…</div>` : '');
+            }
+
             function escapar(t) {
                 const d = document.createElement('div');
                 d.textContent = t ?? '';
@@ -96,6 +138,7 @@
                 }
                 avisoEnCurso = true;
                 guardarVistos(datos.ids || []);
+                pintarMenu(datos);   // quita la marca «Nueva» del submenú
 
                 const n = datos.pendientes_count;
                 const esNueva = new Set(nuevos);
@@ -144,8 +187,7 @@
                         datos = d;
                         const n = d.pendientes_count || 0;
                         pintarContador(n);
-                        const boton = document.getElementById('alertaPermisosBoton');
-                        if (boton && d.bandeja_url) { boton.href = d.unica_url || d.bandeja_url; }
+                        pintarMenu(d);
                         if (n > 0) {
                             pulsar();
                             setTimeout(() => avisar(0), 1500);   // deja pasar primero los avisos de Soportes

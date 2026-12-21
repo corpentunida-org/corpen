@@ -709,7 +709,8 @@ class PermisoLaboralTest extends TestCase
         // El ícono solo aparece en la barra de quien resuelve.
         $this->actingAs($this->uJulia)->get(route('sgrh.permiso.solicitud.mis'))->assertOk()->assertSee('alertaPermisosComponent', false);
         $this->actingAs($this->th)->get(route('sgrh.permiso.solicitud.bandeja'))->assertOk()
-            ->assertSee('alertaPermisosComponent', false)->assertSee('pulso-atencion-permisos', false)->assertSee('permisos_alerta_ids_', false);
+            ->assertSee('alertaPermisosComponent', false)->assertSee('pulso-atencion-permisos', false)->assertSee('permisos_alerta_ids_', false)
+            ->assertSee('permisosMenuLista', false)->assertSee('Ver todos los pendientes');
         $this->actingAs($this->uPedro)->get(route('sgrh.permiso.solicitud.mis'))->assertOk()->assertDontSee('alertaPermisosComponent', false);
     }
 
