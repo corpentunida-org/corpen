@@ -55,6 +55,10 @@
                     @endforelse
                 </table>
 
+    <h2>Resumen por persona</h2>
+    <style>tr.grupo td { background: #e6e9f3; color: #09165D; } tr.subtotal td { background: #f3f5fa; font-weight: bold; } tr.total td { background: #09165D; color: #fff; font-weight: bold; }</style>
+    @include('sgrh.permiso.tablero._personas', ['personas' => $resumen['personas'], 'num' => $num, 'pdf' => true])
+
     <h2>Con permiso {{ $ausentesTitulo }} ({{ $ausentes['desde']->format('d/m/Y') }} a {{ $ausentes['hasta']->format('d/m/Y') }})</h2>
     <table>
         <tr><th>Colaborador</th><th>Área</th><th>Tipo</th><th>Fechas</th><th>Horario</th><th>Estado</th></tr>
