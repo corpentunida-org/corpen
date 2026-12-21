@@ -37,6 +37,7 @@ class PermisoLaboralTest extends TestCase
     private User $uJulia;
     private User $uPedro;
     private User $th;
+    private User $adminTh;
     private PermisoTipo $cita;     // exige soporte
     private PermisoTipo $casa;     // no exige soporte
 
@@ -71,7 +72,9 @@ class PermisoLaboralTest extends TestCase
         $this->uAna = $this->usuario(self::BASICOS, $this->ana->correo_corporativo);
         $this->uJulia = $this->usuario([...self::BASICOS, 'sgrh.permiso.solicitud.resolver'], $this->julia->correo_corporativo);
         $this->uPedro = $this->usuario(self::BASICOS, $this->pedro->correo_corporativo);
-        $this->th = $this->usuario(['sgrh.permiso.th', 'sgrh.permiso.solicitud.store']);
+        $this->th = $this->usuario(['sgrh.permiso.th', 'sgrh.permiso.th.correo', 'sgrh.permiso.solicitud.store']);
+        // Administrador con la bandeja de Talento Humano pero sin el permiso de correo.
+        $this->adminTh = $this->usuario(['sgrh.permiso.th']);
 
         $this->cita = PermisoTipo::create(['nombre' => 'Cita prueba ' . uniqid(), 'requiere_soporte' => true, 'remunerado_sugerido' => true, 'activo' => true]);
         $this->casa = PermisoTipo::create(['nombre' => 'Casa prueba ' . uniqid(), 'requiere_soporte' => false, 'remunerado_sugerido' => true, 'activo' => true]);
@@ -253,6 +256,45 @@ class PermisoLaboralTest extends TestCase
         $this->solicitar($this->uPedro, ['empleado_id' => $this->ana->id, 'fecha_inicio' => '2027-02-10'])->assertSessionHasNoErrors();
         $this->assertSame(1, PermisoSolicitud::where('empleado_id', $this->ana->id)->count());
         $this->assertSame(1, PermisoSolicitud::where('empleado_id', $this->pedro->id)->count());
+    }
+
+    public function test_correos_siguen_el_flujo_jefe_talento_humano_y_solicitante(): void
+    {
+        // Con jefe: al crear, correo al jefe y constancia al solicitante; nadie de Talento Humano todavía.
+        $this->solicitar($this->uAna, ['fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
+        $s = PermisoSolicitud::where('empleado_id', $this->ana->id)->firstOrFail();
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uJulia->email) && $m->paso === 'jefe');
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uAna->email) && $m->paso === 'recibida');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->paso === 'th');
+
+        // El jefe aprueba: correo solo a quien tiene el permiso de correo de Talento Humano, no al admin con bandeja.
+        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s), [])->assertSessionHas('success');
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->th->email) && $m->paso === 'th');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->adminTh->email));
+
+        // Talento Humano resuelve: correo al solicitante.
+        $this->actingAs($this->th)->put(route('sgrh.permiso.solicitud.aprobar-th', $s), ['remunerado' => '1'])->assertSessionHas('success');
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uAna->email) && $m->paso === 'resuelta');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->adminTh->email));
+    }
+
+    public function test_sin_jefe_el_admin_con_bandeja_no_recibe_correo_y_el_solicitante_si(): void
+    {
+        $this->solicitar($this->uPedro, ['fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->th->email) && $m->paso === 'th');
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uPedro->email) && $m->paso === 'recibida');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->adminTh->email));
+
+        // La bandeja del admin sigue mostrando la solicitud aunque no reciba el correo.
+        $s = PermisoSolicitud::where('empleado_id', $this->pedro->id)->firstOrFail();
+        $this->assertTrue(app(\App\Services\Sgrh\PermisoLaboralService::class)->puedeVer($this->adminTh, $s));
+    }
+
+    public function test_registrado_por_talento_humano_la_constancia_va_al_colaborador(): void
+    {
+        $this->solicitar($this->th, ['empleado_id' => $this->ana->id, 'fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uAna->email) && $m->paso === 'recibida');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->th->email) && $m->paso === 'recibida');
     }
 
     public function test_crud_de_tipos(): void

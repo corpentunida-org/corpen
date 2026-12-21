@@ -3,6 +3,9 @@
     @if ($paso === 'resuelta')
         <h2 style="color: {{ $s->estado === 'aprobada' ? '#2e7d32' : '#c62828' }};">Permiso {{ $s->estado === 'aprobada' ? 'aprobado' : 'rechazado' }}</h2>
         <p>Tu solicitud de permiso <strong>#{{ $s->id }}</strong> fue {{ $s->estado === 'aprobada' ? 'aprobada' : 'rechazada' }}.</p>
+    @elseif ($paso === 'recibida')
+        <h2 style="color: #1976d2;">Solicitud de permiso recibida</h2>
+        <p>Registramos tu solicitud de permiso <strong>#{{ $s->id }}</strong>. {{ $s->estado === 'pendiente_jefe' ? 'Queda pendiente de la aprobación de tu jefe y luego de Talento Humano.' : 'Queda pendiente de la aprobación de Talento Humano.' }} Te avisaremos por correo cuando se resuelva.</p>
     @elseif ($paso === 'th')
         <h2 style="color: #1976d2;">Permiso pendiente de Talento Humano</h2>
         <p>El permiso de <strong>{{ $s->empleado->nombre_completo }}</strong> espera la aprobación de Talento Humano.</p>
@@ -27,7 +30,7 @@
     </table>
     <p>
         <a href="{{ route('sgrh.permiso.solicitud.show', $s) }}" style="background: #1976d2; color: #fff; padding: 10px 18px; border-radius: 20px; text-decoration: none;">
-            {{ $paso === 'resuelta' ? 'Ver el permiso' : 'Ver y resolver' }}
+            {{ in_array($paso, ['resuelta', 'recibida'], true) ? 'Ver el permiso' : 'Ver y resolver' }}
         </a>
     </p>
 </div>
