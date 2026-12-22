@@ -1,4 +1,5 @@
 <x-base-layout>
+    @include('partials.contabilidad-recaudo-sidebar')
     <div class="task-index-wrapper">
         <header class="index-header">
             <div class="header-titles">
@@ -19,7 +20,14 @@
         <div class="show-card-corp">
             <div class="show-header">
                 <div class="status-badge-large {{ $recImputacionContable->estado_conciliacion == 'Anulado' ? 'st-danger' : ($recImputacionContable->estado_conciliacion == 'Pendiente' ? 'st-pending' : 'st-completed') }}">
-                    <i class="fas fa-circle"></i> {{ str_replace('_', ' ', $recImputacionContable->estado_conciliacion) }}
+                    <i class="fas fa-circle"></i>
+                    {{ match ($recImputacionContable->estado_conciliacion) {
+                        'Pendiente' => 'Pendiente de identificar',
+                        'Conciliado_Auto' => 'Identificado automáticamente',
+                        'Conciliado_Manual' => 'Identificado manualmente',
+                        'Anulado' => 'Anulado',
+                        default => 'Desconocido',
+                    } }}
                 </div>
                 <h2>${{ number_format($recImputacionContable->valor_imputado, 0) }}</h2>
             </div>

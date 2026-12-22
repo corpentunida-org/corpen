@@ -1,4 +1,5 @@
 <x-base-layout>
+    @include('partials.contabilidad-recaudo-sidebar')
     {{-- MODAL DE CARGA (Bloqueo de Pantalla - ESTILO BANCARIO) --}}
     <div id="loading-overlay" class="bank-overlay" style="display: none;">
         <div class="bank-loader-card shadow-lg">
@@ -531,7 +532,7 @@
 
             // Mensajes dinámicos estilo bancario
             const bankMessages = [
-                "Validando reglas de conciliación...",
+                "Verificando reglas de identificación de pagos...",
                 "Cifrando información contable...",
                 "Preparando transacciones en bloque...",
                 "Sincronizando con base de datos..."

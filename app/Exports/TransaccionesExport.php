@@ -21,7 +21,16 @@ class TransaccionesExport implements FromCollection, WithHeadings
             'hash_transaccion',
             'created_at',
             'updated_at'
-        ])->get();
+        ])->get()->map(function (ConExtractoTransaccion $transaccion) {
+            $transaccion->estado_conciliacion = match ($transaccion->estado_conciliacion) {
+                'Pendiente' => 'Pendiente de identificar',
+                'Conciliado_Auto' => 'Identificado automáticamente',
+                'Conciliado_Manual' => 'Identificado manualmente',
+                default => $transaccion->estado_conciliacion,
+            };
+
+            return $transaccion;
+        });
     }
 
     public function headings(): array
@@ -33,7 +42,7 @@ class TransaccionesExport implements FromCollection, WithHeadings
             'valor_ingreso',
             'referencia_oficina',
             'id_con_cuentas_bancaria',
-            'estado_conciliacion',
+            'Identificación de pagos',
             'hash_transaccion',
             'created_at',
             'updated_at'

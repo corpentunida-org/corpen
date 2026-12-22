@@ -21,7 +21,7 @@
         {{-- 2. ACCIONES OPERATIVAS --}}
         <li class="nxl-item">
             <a class="nxl-link" href="{{ route('recaudo.imputaciones.create') }}" style="color: var(--primary-indigo); font-weight: 600;">
-                <i class="bi bi-journal-plus me-2"></i> Nueva Imputación
+                <i class="bi bi-journal-plus me-2"></i> Gestión de Recaudo
             </a>
         </li>
 
@@ -31,7 +31,7 @@
         {{-- 3. CONTROL Y SEGUIMIENTO --}}
         <li class="nxl-item">
             <a class="nxl-link" href="{{ route('recaudo.imputaciones.index') }}">
-                <i class="bi bi-check2-square me-2"></i> Control de Imputaciones
+                <i class="bi bi-check2-square me-2"></i> Gestión de Recaudo
             </a>
         </li>
 
