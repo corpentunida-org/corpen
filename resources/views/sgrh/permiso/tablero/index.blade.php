@@ -2,11 +2,12 @@
     $k = $resumen['kpis'];
     $num = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, ',', '.'), '0'), ',');
     // Paleta categórica validada (guía dataviz): el color sigue al estado, nunca al orden.
-    $colores = ['pendiente_jefe' => '#257de0', 'pendiente_th' => '#f47230', 'aprobada' => '#00b894', 'rechazada' => '#f2a600', 'cancelada' => '#ee7fac'];
+    $colores = ['pendiente_jefe' => '#257de0', 'pendiente_th' => '#f47230', 'aprobada' => '#00b894', 'rechazada' => '#f2a600', 'cancelada' => '#ee7fac', 'pendiente_director' => '#008a17'];
     $estados = \App\Models\Sgrh\PermisoSolicitud::ESTADOS;
     $tarjetas = [
                 ['Solicitudes del periodo', $k['total'], 'Por fecha de inicio', null],
                 ['Pendientes del jefe', $k['pendiente_jefe'], 'Hoy, sin importar fechas', $colores['pendiente_jefe']],
+                ['Pendientes del director', $k['pendiente_director'], 'Hoy, sin importar fechas', $colores['pendiente_director']],
                 ['Pendientes de Talento Humano', $k['pendiente_th'], 'Hoy, sin importar fechas', $colores['pendiente_th']],
                 ['Aprobadas', $k['aprobadas'], $k['remunerados'] . ' remuneradas · ' . $k['no_remunerados'] . ' no remuneradas', $colores['aprobada']],
                 ['Rechazadas', $k['rechazadas'], $k['canceladas'] . ' canceladas' . ($k['canceladas_aprobadas'] ? " ({$k['canceladas_aprobadas']} tras aprobar)" : ''), $colores['rechazada']],

@@ -308,25 +308,71 @@ class PermisoLaboralTest extends TestCase
             'empleado_id' => $dir->id, 'tipo_contrato_id' => TipoContrato::where('nombre', 'Indefinido')->value('id'), 'cargo_id' => $cargoDir->id,
             'fecha_creacion_contrato' => '2024-01-01', 'fecha_inicio' => '2024-01-01', 'estado' => 'Activo',
         ]);
-        $uDir = $this->usuario(self::BASICOS, $dir->correo_corporativo);
+        $uDir = $this->usuario([...self::BASICOS, 'sgrh.permiso.solicitud.resolver'], $dir->correo_corporativo);
 
         $this->solicitar($this->uAna, [
             'permiso_tipo_id' => $this->cita->id, 'fecha_inicio' => '2027-02-03',
             'soporte' => UploadedFile::fake()->create('cita.pdf', 50, 'application/pdf'),
         ])->assertSessionHasNoErrors();
         $s = PermisoSolicitud::where('empleado_id', $this->ana->id)->firstOrFail();
-        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s), [])->assertSessionHas('success');
-        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->paso === 'aprobada_jefe');
+        $this->assertSame('pendiente_jefe', $s->estado);
 
+        // Paso 1: el director no puede saltarse la firma del jefe inmediato.
+        $this->actingAs($uDir)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s), [])->assertForbidden();
+        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s), ['observacion' => 'Ok jefe'])->assertSessionHas('success');
+        $this->assertSame('pendiente_director', $s->fresh()->estado);
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($uDir->email) && $m->paso === 'director');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->paso === 'th' || $m->paso === 'aprobada_jefe');
+
+        // Paso 2: Talento Humano todavía no puede; el director ve el pendiente en su alerta y firma.
+        $this->actingAs($this->th)->put(route('sgrh.permiso.solicitud.aprobar-th', $s), ['remunerado' => '1'])->assertSessionHas('error');
+        $this->assertSame('pendiente_director', $s->fresh()->estado);
+        $this->actingAs($uDir)->getJson(route('sgrh.permiso.alertas'))->assertOk()->assertJsonPath('ids', [$s->id]);
+        $this->actingAs($uDir)->get(route('sgrh.permiso.solicitud.show', $s))->assertOk()->assertSee('Aprobar (director)');
+        $this->actingAs($uDir)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s), ['observacion' => 'Ok director'])->assertSessionHas('success');
+        $s->refresh();
+        $this->assertSame(['pendiente_th', $uDir->id, 'Ok director'], [$s->estado, $s->director_user_id, $s->director_observacion]);
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->th->email) && $m->paso === 'th');
+
+        // Paso 3: Talento Humano; quedan las tres firmas en el permiso.
         $this->actingAs($this->th)->put(route('sgrh.permiso.solicitud.aprobar-th', $s), ['remunerado' => '1'])->assertSessionHas('success');
         Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uJulia->email) && $m->paso === 'aprobada_jefe');
         Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($uDir->email) && $m->paso === 'aprobada_jefe');
         Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->paso === 'aprobada_jefe' && ($m->hasTo($this->uAna->email) || $m->hasTo($this->th->email)));
 
-        // El director ve el permiso y el soporte; alguien ajeno no.
-        $this->actingAs($uDir)->get(route('sgrh.permiso.solicitud.show', $s))->assertOk();
+        // El director ve el permiso (con las tres firmas) y el soporte; alguien ajeno no.
+        $this->actingAs($uDir)->get(route('sgrh.permiso.solicitud.show', $s))->assertOk()
+            ->assertSeeInOrder(['1. Jefe inmediato', 'Aprobó', '2. Director', 'Aprobó', '3. Talento Humano', 'Aprobó']);
         $this->actingAs($uDir)->get(route('sgrh.permiso.solicitud.soporte', $s))->assertOk();
         $this->actingAs($this->uPedro)->get(route('sgrh.permiso.solicitud.soporte', $s))->assertNotFound();
+    }
+
+    public function test_el_director_rechaza_y_la_cancelacion_en_su_paso_avisa_a_quienes_firmaron(): void
+    {
+        $cargoAna = Cargo::find($this->ana->cargo_id);
+        $cargoDir = Cargo::create(['nombre' => 'Director Prueba Permisos 2', 'sgrh_area_id' => $cargoAna->sgrh_area_id, 'activo' => true]);
+        $cargoAna->update(['director_id' => $cargoDir->id]);
+        DB::table('MaeTerceros')->insert(['cod_ter' => '900000000505', 'nom1' => 'DARIO', 'apl1' => 'PRUEBA']);
+        $dir = Empleado::create(['cod_ter' => '900000000505', 'estado' => 'activo', 'correo_corporativo' => '900000000505@prueba.corpentunida.org.co']);
+        Contrato::create([
+            'empleado_id' => $dir->id, 'tipo_contrato_id' => TipoContrato::where('nombre', 'Indefinido')->value('id'), 'cargo_id' => $cargoDir->id,
+            'fecha_creacion_contrato' => '2024-01-01', 'fecha_inicio' => '2024-01-01', 'estado' => 'Activo',
+        ]);
+        $uDir = $this->usuario([...self::BASICOS, 'sgrh.permiso.solicitud.resolver'], $dir->correo_corporativo);
+
+        $rechazo = $this->permiso($this->ana, 'pendiente_director', '2027-03-01', '2027-03-01', ['jefe_user_id' => $this->uJulia->id, 'jefe_fecha' => now()]);
+        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.rechazar', $rechazo), ['motivo_rechazo' => 'x'])->assertForbidden();
+        $this->actingAs($uDir)->put(route('sgrh.permiso.solicitud.rechazar', $rechazo), ['motivo_rechazo' => 'Cierre de mes'])->assertSessionHas('success');
+        $rechazo->refresh();
+        $this->assertSame(['rechazada', 'director', $uDir->id], [$rechazo->estado, $rechazo->rechazada_en, $rechazo->director_user_id]);
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uAna->email) && $m->paso === 'resuelta');
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.show', $rechazo))->assertOk()->assertSeeInOrder(['2. Director', 'Rechazó']);
+
+        $cancela = $this->permiso($this->ana, 'pendiente_director', '2027-03-08', '2027-03-08', ['jefe_user_id' => $this->uJulia->id, 'jefe_fecha' => now()]);
+        $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.cancelar', $cancela), ['motivo_cancelacion' => 'Se movió la cita'])->assertSessionHas('success');
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($uDir->email) && $m->paso === 'cancelada');
+        Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uJulia->email) && $m->paso === 'cancelada');
+        Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->th->email) && $m->paso === 'cancelada');
     }
 
     public function test_permiso_aprobado_que_ya_empezo_no_se_cancela(): void
@@ -368,6 +414,14 @@ class PermisoLaboralTest extends TestCase
         Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uJulia->email) && $m->paso === 'jefe');
         Mail::assertSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->uAna->email) && $m->paso === 'recibida');
         Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->paso === 'th');
+        // Lleva el nombre y el logo de la empresa (asunto, encabezado y pie).
+        Mail::assertSent(PermisoLaboralMail::class, function ($m) {
+            if ($m->paso !== 'jefe') { return false; }
+            $html = $m->render();
+            return str_starts_with($m->envelope()->subject, 'Corpentunida · ')
+                && str_contains($html, 'CORPENTUNIDA_LOGO_PRINCIPAL.png') && str_contains($html, 'CORPENTUNIDA · Talento Humano')
+                && str_contains($html, 'Mensaje automático de la App Corpentunida (permisos laborales)');
+        });
 
         // El jefe aprueba: correo solo a quien tiene el permiso de correo de Talento Humano, no al admin con bandeja.
         $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s), [])->assertSessionHas('success');

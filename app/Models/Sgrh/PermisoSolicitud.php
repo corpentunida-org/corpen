@@ -6,15 +6,16 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Solicitud de permiso laboral. Estados: pendiente_jefe → pendiente_th → aprobada, o rechazada
- * en cualquiera de los dos pasos; cancelada por el propio colaborador mientras está pendiente o, si ya
+ * Solicitud de permiso laboral. Estados: pendiente_jefe → pendiente_director → pendiente_th → aprobada (se salta
+ * el paso que no tenga firmante o que repita a la misma persona), o rechazada
+ * en cualquiera de los pasos; cancelada por el propio colaborador mientras está pendiente o, si ya
  * estaba aprobada, antes de que empiece (conserva th_user_id: así se distingue en el tablero).
  */
 class PermisoSolicitud extends Model
 {
     protected $table = 'sgrh_permiso_solicitudes';
 
-    public const PENDIENTES = ['pendiente_jefe', 'pendiente_th'];
+    public const PENDIENTES = ['pendiente_jefe', 'pendiente_director', 'pendiente_th'];
 
     public const ESTADOS = [
         'pendiente_jefe' => 'Pendiente del jefe',
@@ -22,12 +23,14 @@ class PermisoSolicitud extends Model
         'aprobada'       => 'Aprobada',
         'rechazada'      => 'Rechazada',
         'cancelada'      => 'Cancelada',
+        // Al final: el orden de esta lista es el de las series del tablero (colores validados en ese orden).
+        'pendiente_director' => 'Pendiente del director',
     ];
 
     protected $fillable = [
         'empleado_id', 'area_id', 'permiso_tipo_id', 'fecha_inicio', 'fecha_fin', 'por_horas', 'hora_inicio', 'hora_fin',
         'dias_habiles', 'horas', 'motivo', 'soporte_ruta', 'soporte_nombre', 'soporte_disco', 'estado',
-        'jefe_user_id', 'jefe_rol', 'jefe_fecha', 'jefe_observacion',
+        'jefe_user_id', 'jefe_rol', 'jefe_fecha', 'jefe_observacion', 'director_user_id', 'director_fecha', 'director_observacion',
         'th_user_id', 'th_fecha', 'th_observacion', 'remunerado', 'motivo_rechazo', 'rechazada_en', 'motivo_cancelacion', 'cancelada_fecha', 'creado_por_user_id',
     ];
 
@@ -39,6 +42,7 @@ class PermisoSolicitud extends Model
         'horas' => 'decimal:2',
         'remunerado' => 'boolean',
         'jefe_fecha' => 'datetime',
+        'director_fecha' => 'datetime',
         'th_fecha' => 'datetime',
         'cancelada_fecha' => 'datetime',
     ];
@@ -74,6 +78,11 @@ class PermisoSolicitud extends Model
     public function jefe()
     {
         return $this->belongsTo(User::class, 'jefe_user_id');
+    }
+
+    public function director()
+    {
+        return $this->belongsTo(User::class, 'director_user_id');
     }
 
     public function talentoHumano()

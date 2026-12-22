@@ -140,7 +140,7 @@ class PermisoTableroService
         $filas = $this->enRango($this->permisos($alcance, $f), $f)
             ->selectRaw("s.empleado_id, s.area_id, DATE_FORMAT(s.fecha_inicio, '%Y-%m') AS mes, COUNT(*) AS solicitudes,
                 SUM(s.estado = 'aprobada') AS aprobadas,
-                SUM(s.estado IN ('pendiente_jefe', 'pendiente_th')) AS pendientes,
+                SUM(s.estado IN ('pendiente_jefe', 'pendiente_director', 'pendiente_th')) AS pendientes,
                 SUM(s.estado = 'rechazada') AS rechazadas,
                 SUM(s.estado = 'cancelada') AS canceladas,
                 SUM(s.estado = 'aprobada' AND s.remunerado = 0) AS no_remunerados,
@@ -210,11 +210,12 @@ class PermisoTableroService
 
         // Pendientes: lo que está por resolver HOY (no depende del rango ni del filtro de estado).
         $pend = $this->permisos($alcance, $f)->whereIn('s.estado', PermisoSolicitud::PENDIENTES)
-            ->selectRaw("SUM(s.estado = 'pendiente_jefe') AS jefe, SUM(s.estado = 'pendiente_th') AS th")->first();
+            ->selectRaw("SUM(s.estado = 'pendiente_jefe') AS jefe, SUM(s.estado = 'pendiente_director') AS director, SUM(s.estado = 'pendiente_th') AS th")->first();
 
         return [
             'total' => (int) $p->total,
             'pendiente_jefe' => (int) $pend->jefe,
+            'pendiente_director' => (int) $pend->director,
             'pendiente_th' => (int) $pend->th,
             'aprobadas' => (int) $p->aprobadas,
             'rechazadas' => (int) $p->rechazadas,
