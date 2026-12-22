@@ -1,5 +1,134 @@
 {{-- View file: resources/views/interactions/chat/index.blade.php --}}
-<x-base-layout>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>Chat{{ isset($activeWorkspace) ? ' — ' . $activeWorkspace->name : '' }}</title>
+
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+    @stack('styles')
+
+    <style>
+        /* Ajustes base del modo independiente (sin layout base) */
+        body.wa-standalone-body {
+            margin: 0;
+            background-color: #f4f6f8;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        .wa-standalone-wrap {
+            height: 100dvh;
+            padding: 10px 14px 12px;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        body.wa-standalone-body .chat-app-container {
+            width: 100%;
+            height: calc(100dvh - 58px);
+        }
+
+        body.wa-standalone-body .chat-app-container.is-mobile-preview {
+            width: 100%;
+            max-width: 410px;
+            margin: 0 auto;
+        }
+
+        /* Equivalentes de utilidades de Metronic usadas en el chat, modales y parciales */
+        body.wa-standalone-body .flex-center { display: flex; justify-content: center; align-items: center; }
+        body.wa-standalone-body .fs-6 { font-size: 1rem; }
+        body.wa-standalone-body .fs-7 { font-size: 0.9rem; }
+        body.wa-standalone-body .fs-8 { font-size: 0.8rem; }
+        body.wa-standalone-body .fs-9 { font-size: 0.72rem; }
+        body.wa-standalone-body .fs-2x { font-size: 2rem; }
+        body.wa-standalone-body .fs-3x { font-size: 3rem; }
+        body.wa-standalone-body .fs-4x { font-size: 4rem; }
+
+        body.wa-standalone-body .mw-450px { max-width: 450px; }
+        body.wa-standalone-body .mw-500px { max-width: 500px; }
+        body.wa-standalone-body .mw-550px { max-width: 550px; }
+        body.wa-standalone-body .mw-600px { max-width: 600px; }
+        body.wa-standalone-body .mw-650px { max-width: 650px; }
+        body.wa-standalone-body .mh-300px { max-height: 300px; }
+        body.wa-standalone-body .mh-400px { max-height: 400px; }
+
+        body.wa-standalone-body .p-5 { padding: 1.25rem !important; }
+        body.wa-standalone-body .p-6 { padding: 1.5rem !important; }
+        body.wa-standalone-body .p-7 { padding: 1.75rem !important; }
+        body.wa-standalone-body .px-5 { padding-left: 1.25rem !important; padding-right: 1.25rem !important; }
+        body.wa-standalone-body .px-6 { padding-left: 1.5rem !important; padding-right: 1.5rem !important; }
+        body.wa-standalone-body .py-4 { padding-top: 1rem !important; padding-bottom: 1rem !important; }
+        body.wa-standalone-body .py-5 { padding-top: 1.25rem !important; padding-bottom: 1.25rem !important; }
+        body.wa-standalone-body .py-6 { padding-top: 1.5rem !important; padding-bottom: 1.5rem !important; }
+        body.wa-standalone-body .py-8 { padding-top: 2rem !important; padding-bottom: 2rem !important; }
+        body.wa-standalone-body .py-10 { padding-top: 2.5rem !important; padding-bottom: 2.5rem !important; }
+        body.wa-standalone-body .py-12 { padding-top: 3rem !important; padding-bottom: 3rem !important; }
+        body.wa-standalone-body .pb-5 { padding-bottom: 1.25rem !important; }
+        body.wa-standalone-body .pb-6 { padding-bottom: 1.5rem !important; }
+
+        body.wa-standalone-body .text-gray-400 { color: #b5b5c3; }
+        body.wa-standalone-body .text-gray-500 { color: #a1a5b7; }
+        body.wa-standalone-body .text-gray-600 { color: #7e8299; }
+        body.wa-standalone-body .text-gray-700 { color: #5e6278; }
+        body.wa-standalone-body .text-gray-800 { color: #3f4254; }
+        body.wa-standalone-body .text-gray-900 { color: #181c32; }
+
+        body.wa-standalone-body .btn-icon {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            width: 32px;
+            height: 32px;
+        }
+        body.wa-standalone-body .btn-active-light:hover { background-color: #f0f2f5; }
+        body.wa-standalone-body .bg-light-warning-soft { background-color: rgba(255, 199, 0, 0.16) !important; transition: background-color 0.6s ease; }
+
+        /* Select2 limpio en modales sin Metronic */
+        body.wa-standalone-body .select2-container .select2-selection--single {
+            height: 40px;
+            border: 1px solid #d1d7db;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            padding: 0 10px;
+        }
+        body.wa-standalone-body .select2-container--default .select2-selection--single .select2-selection__rendered {
+            line-height: 38px;
+            padding-left: 0;
+            color: #111b21;
+        }
+        body.wa-standalone-body .select2-container--default .select2-selection--single .select2-selection__arrow {
+            height: 38px;
+            right: 8px;
+        }
+        body.wa-standalone-body .select2-dropdown {
+            border: 1px solid #e9edef;
+            border-radius: 12px;
+            box-shadow: 0 10px 28px rgba(11, 20, 26, 0.12);
+            overflow: hidden;
+        }
+
+        @media (max-width: 991.98px) {
+            .wa-standalone-wrap {
+                padding: 0;
+            }
+            body.wa-standalone-body .chat-app-container,
+            body.wa-standalone-body .chat-app-container.is-mobile-preview {
+                height: 100dvh;
+                margin: 0 !important;
+                max-width: 100% !important;
+                width: 100% !important;
+            }
+        }
+    </style>
+</head>
+<body class="wa-standalone-body">
+<div class="wa-standalone-wrap">
     <style>
         :root {
             --wa-rail-bg: #f7f5f3;
@@ -785,8 +914,12 @@
 
     {{-- Modales --}}
     @include('interactions.chat.workspaces._modal_create')
-    @if(isset($activeWorkspace)) @include('interactions.chat.conversations._modal_context') @endif
-    @if(isset($activeConversation)) @include('interactions.chat.conversations._modal_invite') @endif
+    @if(isset($activeWorkspace))
+        @include('interactions.chat.conversations._modal_context')
+    @endif
+    @if(isset($activeConversation))
+        @include('interactions.chat.conversations._modal_invite')
+    @endif
 
     @push('scripts')
     <script>
@@ -909,4 +1042,11 @@
         });
     </script>
     @endpush
-</x-base-layout>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+@stack('scripts')
+</body>
+</html>
