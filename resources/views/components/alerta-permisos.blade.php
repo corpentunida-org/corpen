@@ -31,7 +31,21 @@
             70% { box-shadow: 0 0 0 8px rgba(194, 65, 12, 0); }
             100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0); }
         }
-        #contadorPermisos.latido-permisos { animation: permisosLatido 2s infinite; }
+        /* Contador con el mismo pulso naranja del de Soportes mientras haya pendientes. */
+        #contadorPermisos.latido-permisos {
+            background: linear-gradient(135deg, #FFD166, #F77F00) !important;
+            animation: permisosLatido 2s infinite;
+        }
+        /* Mientras haya pendientes el calendario «timbra» cada 4 s (y crece en cada consulta). */
+        @keyframes permisosTimbre {
+            0%, 70%, 100% { transform: rotate(0) scale(1); }
+            74% { transform: rotate(-16deg) scale(1.3); }
+            78% { transform: rotate(16deg) scale(1.3); }
+            82% { transform: rotate(-12deg) scale(1.25); }
+            86% { transform: rotate(12deg) scale(1.2); }
+            92% { transform: rotate(0) scale(1.1); }
+        }
+        #alertaPermisosBoton .notification-bell.con-pendientes { display: inline-block; animation: permisosTimbre 4s ease-in-out infinite; }
     </style>
     <div class="dropdown nxl-h-item me-2" id="alertaPermisosComponent">
         <div class="nxl-head-link position-relative" id="alertaPermisosBoton" data-bs-toggle="dropdown" role="button"
@@ -81,6 +95,7 @@
                 badge.textContent = n > 99 ? '99+' : String(n);
                 badge.classList.toggle('d-none', n <= 0);
                 badge.classList.toggle('latido-permisos', n > 0);
+                boton.querySelector('.notification-bell')?.classList.toggle('con-pendientes', n > 0);
                 boton.title = n > 0 ? `${n} permiso(s) laboral(es) por aprobar` : 'Permisos laborales por aprobar';
             }
 
@@ -90,8 +105,9 @@
                 if (!icono) { return; }
                 icono.classList.remove('pulso-atencion-permisos');
                 void icono.offsetWidth;   // reinicia la animación
+                icono.classList.remove('con-pendientes');   // el pulso grande manda sobre el timbre
                 icono.classList.add('pulso-atencion-permisos');
-                setTimeout(() => icono.classList.remove('pulso-atencion-permisos'), 3000);
+                setTimeout(() => { icono.classList.remove('pulso-atencion-permisos'); icono.classList.toggle('con-pendientes', (datos?.pendientes_count || 0) > 0); }, 3000);
             }
 
             // Submenú del ícono: lista de pendientes con acceso directo a cada una.
@@ -163,15 +179,17 @@
                     showConfirmButton: true,
                     confirmButtonText: 'Gestionar ahora',
                     confirmButtonColor: '#16a34a',
-                    showDenyButton: true,
-                    denyButtonText: 'Más tarde',
-                    denyButtonColor: '#6c757d',
+                    // La página termina con SweetAlert 9 (lo trae vendors.min.js): sin showDenyButton ni
+                    // result.isConfirmed; «Más tarde» va como botón de cancelar y se lee result.value.
+                    showCancelButton: true,
+                    cancelButtonText: 'Más tarde',
+                    cancelButtonColor: '#6c757d',
                     allowOutsideClick: false,
                     width: 420,
                     padding: '20px 24px 24px 24px',
                 }).then((r) => {
                     avisoEnCurso = false;
-                    if (r.isConfirmed) {
+                    if (r && (r.isConfirmed || r.value === true)) {
                         // Una sola nueva: directo a ella; si no, a la bandeja de pendientes.
                         const una = nuevos.length === 1 ? datos.pendientes.find(p => p.id === nuevos[0]) : null;
                         window.location.href = (una && una.url) || datos.unica_url || datos.bandeja_url;

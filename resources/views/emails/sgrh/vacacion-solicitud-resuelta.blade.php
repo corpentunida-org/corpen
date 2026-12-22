@@ -1,4 +1,5 @@
 <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #333;">
+    @include('emails.sgrh._encabezado')
     @if ($solicitud->estado === 'aprobada')
         <h2 style="color: #2e7d32;">Tu solicitud de vacaciones fue aprobada</h2>
     @else
@@ -25,4 +26,5 @@
             Ver detalle
         </a>
     </p>
+    @include('emails.sgrh._pie', ['modulo' => 'vacaciones'])
 </div>

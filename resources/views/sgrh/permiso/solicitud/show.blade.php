@@ -44,17 +44,30 @@
                 @endif
 
                 <div class="col-12"><hr class="my-1"></div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <p class="text-muted small text-uppercase mb-1">1. Jefe inmediato</p>
                     @if ($s->jefe_fecha)
                         <p class="mb-0 small">{{ $s->rechazada_en === 'jefe' ? 'Rechazó' : 'Aprobó' }} {{ $s->jefe->name ?? '—' }} ({{ $s->jefe_rol === 'director' ? 'director' : 'jefe inmediato' }}) el {{ $s->jefe_fecha->format('d/m/Y H:i') }}</p>
                     @elseif ($s->estado === 'pendiente_jefe')
                         <p class="mb-0 small">Pendiente{{ $aprobadorJefe ? ' de ' . $aprobadorJefe->name : '' }}.</p>
+                    @else
+                        <p class="mb-0 small text-muted">—</p>
                     @endif
                     @if ($s->jefe_observacion)<p class="mb-0 small text-muted">{{ $s->jefe_observacion }}</p>@endif
                 </div>
-                <div class="col-md-6">
-                    <p class="text-muted small text-uppercase mb-1">2. Talento Humano</p>
+                <div class="col-md-4">
+                    <p class="text-muted small text-uppercase mb-1">2. Director</p>
+                    @if ($s->director_fecha)
+                        <p class="mb-0 small">{{ $s->rechazada_en === 'director' ? 'Rechazó' : 'Aprobó' }} {{ $s->director->name ?? '—' }} el {{ $s->director_fecha->format('d/m/Y H:i') }}</p>
+                    @elseif (in_array($s->estado, ['pendiente_jefe', 'pendiente_director'], true) && $aprobadorDirector && $aprobadorDirector->id !== ($aprobadorJefe?->id ?? $s->jefe_user_id))
+                        <p class="mb-0 small">Pendiente de {{ $aprobadorDirector->name }}.</p>
+                    @else
+                        <p class="mb-0 small text-muted">{{ $s->jefe_rol === 'director' ? 'Firmó como jefe.' : '—' }}</p>
+                    @endif
+                    @if ($s->director_observacion)<p class="mb-0 small text-muted">{{ $s->director_observacion }}</p>@endif
+                </div>
+                <div class="col-md-4">
+                    <p class="text-muted small text-uppercase mb-1">3. Talento Humano</p>
                     @if ($s->th_fecha)
                         <p class="mb-0 small">{{ $s->rechazada_en === 'th' ? 'Rechazó' : 'Aprobó' }} {{ $s->talentoHumano->name ?? '—' }} el {{ $s->th_fecha->format('d/m/Y H:i') }}</p>
                     @elseif ($s->estado === 'pendiente_th')
@@ -92,12 +105,15 @@
         </div>
     @endif
 
-    @if ($puedeJefe || $puedeTh || $puedeCancelar)
+    @if ($puedeJefe || $puedeDirector || $puedeTh || $puedeCancelar)
         <div class="card">
             <div class="card-body p-4">
                 <h5 class="fw-bold mb-3">Acciones</h5>
                 @if ($puedeJefe)
                     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAprobarJefe"><i class="bi bi-check-circle"></i> Aprobar (jefe)</button>
+                @endif
+                @if ($puedeDirector)
+                    <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAprobarJefe"><i class="bi bi-check-circle"></i> Aprobar (director)</button>
                 @endif
                 @if ($puedeTh)
                     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAprobarTh" @disabled($s->tipo->requiere_soporte && !$s->soporte_ruta)><i class="bi bi-check-circle"></i> Aprobar (Talento Humano)</button>
@@ -105,7 +121,7 @@
                         <span class="small text-warning ms-2">Falta el soporte: adjúntalo arriba o pídelo al colaborador.</span>
                     @endif
                 @endif
-                @if ($puedeJefe || $puedeTh)
+                @if ($puedeJefe || $puedeDirector || $puedeTh)
                     <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modalRechazar"><i class="bi bi-x-circle"></i> Rechazar</button>
                 @endif
                 @if ($puedeCancelar)
@@ -115,14 +131,14 @@
         </div>
     @endif
 
-    @if ($puedeJefe)
+    @if ($puedeJefe || $puedeDirector)
         <div class="modal fade" id="modalAprobarJefe" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog"><div class="modal-content">
                 <form method="POST" action="{{ route('sgrh.permiso.solicitud.aprobar-jefe', $s) }}">
                     @csrf @method('PUT')
-                    <div class="modal-header"><h5 class="modal-title">Aprobar como jefe</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                    <div class="modal-header"><h5 class="modal-title">Aprobar como {{ $puedeDirector ? 'director' : 'jefe' }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
                     <div class="modal-body">
-                        <p class="small text-muted">Después pasa a Talento Humano para la aprobación final.</p>
+                        <p class="small text-muted">{{ ($puedeJefe && $aprobadorDirector && $aprobadorDirector->id !== auth()->id()) ? 'Después pasa al director y luego a Talento Humano para la aprobación final.' : 'Después pasa a Talento Humano para la aprobación final.' }}</p>
                         <label class="form-label fw-bold small text-uppercase">Observación (opcional)</label>
                         <textarea name="observacion" class="form-control" rows="2" maxlength="1000"></textarea>
                     </div>
@@ -158,7 +174,7 @@
         </div>
     @endif
 
-    @if ($puedeJefe || $puedeTh)
+    @if ($puedeJefe || $puedeDirector || $puedeTh)
         <div class="modal fade" id="modalRechazar" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog"><div class="modal-content">
                 <form method="POST" action="{{ route('sgrh.permiso.solicitud.rechazar', $s) }}">

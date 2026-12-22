@@ -21,7 +21,7 @@ class VacacionSolicitudCreadaMail extends Mailable
     {
         return new Envelope(
             from: new Address(config('mail.from.address'), config('mail.from.name')),
-            subject: 'Nueva solicitud de vacaciones de ' . $this->solicitud->empleado->nombre_completo,
+            subject: 'Corpentunida · Nueva solicitud de vacaciones de ' . $this->solicitud->empleado->nombre_completo,
         );
     }
 

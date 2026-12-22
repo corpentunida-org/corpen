@@ -1,4 +1,5 @@
 <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; color: #333;">
+    @include('emails.sgrh._encabezado')
     <h2 style="color: #1976d2;">Nueva solicitud de vacaciones</h2>
     <p>
         <strong>{{ $solicitud->empleado->nombre_completo }}</strong> solicitó vacaciones y queda pendiente de tu aprobación.
@@ -30,4 +31,5 @@
             Ver y resolver solicitud
         </a>
     </p>
+    @include('emails.sgrh._pie', ['modulo' => 'vacaciones'])
 </div>

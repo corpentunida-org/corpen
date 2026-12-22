@@ -23,11 +23,13 @@ use Illuminate\Validation\ValidationException;
  * SGRH · Permisos laborales. Reglas y flujo en un solo lugar (el controlador solo traduce HTTP):
  *
  * 1. El colaborador (o Talento Humano a su nombre) solicita por días completos o por horas.
- * 2. Paso jefe: lo resuelve el jefe inmediato del cargo o el director del equipo extendido (misma
- *    cadena que vacaciones, VacacionAprobadorResolver). Si el cargo no tiene un jefe con usuario
- *    en la aplicación, la solicitud entra directo al paso 2.
- * 3. Paso Talento Humano (permiso sgrh.permiso.th): aprueba eligiendo si es remunerado, con
+ * 2. Paso jefe: lo firma el jefe inmediato del cargo (o el director, si el jefe no tiene usuario).
+ *    Misma cadena que vacaciones (VacacionAprobadorResolver).
+ * 3. Paso director: lo firma el director del cargo (director_id: el de administración o el
+ *    financiero). Se salta si el cargo no tiene director con usuario o si ya firmó él en el paso 1.
+ * 4. Paso Talento Humano (permiso sgrh.permiso.th): aprueba eligiendo si es remunerado, con
  *    observación opcional, o rechaza. No aprueba sin soporte si el tipo lo exige.
+ * El paso que no tiene firmante se salta: sin jefe ni director con usuario, entra directo a Talento Humano.
  * Nadie resuelve su propia solicitud. Las actualizaciones de estado van con where(estado) para
  * que dos aprobadores simultáneos no resuelvan dos veces.
  */
@@ -86,9 +88,18 @@ class PermisoLaboralService
         return $this->resolver->equipoExtendidoDe($yo)->contains('id', $s->empleado_id) ? 'director' : null;
     }
 
+    /** Paso 1: solo el jefe designado (así el director no se salta la firma del jefe inmediato). */
     public function puedeResolverJefe(User $user, PermisoSolicitud $s): bool
     {
-        return $s->estado === 'pendiente_jefe' && $this->puede($user, self::PERM_JEFE) && $this->rolDeJefe($user, $s) !== null;
+        return $s->estado === 'pendiente_jefe' && $this->puede($user, self::PERM_JEFE) && $this->rolDeJefe($user, $s) !== null
+            && $this->aprobadorJefe($s->empleado)?->id === $user->id;
+    }
+
+    /** Paso 2: solo el director del cargo del colaborador. */
+    public function puedeResolverDirector(User $user, PermisoSolicitud $s): bool
+    {
+        return $s->estado === 'pendiente_director' && $this->puede($user, self::PERM_JEFE) && !$this->esPropia($user, $s)
+            && $this->aprobadorDirector($s->empleado)?->id === $user->id;
     }
 
     public function puedeResolverTh(User $user, PermisoSolicitud $s): bool
@@ -114,6 +125,7 @@ class PermisoLaboralService
 
         return collect([
             $s->jefe_user_id ? User::find($s->jefe_user_id) : null,
+            $s->director_user_id ? User::find($s->director_user_id) : null,
             ($director && $director->id !== $s->empleado_id) ? $director->user : null,
         ])->filter(fn (?User $u) => $u && !$u->bloqueado && $u->id !== $s->empleado?->user?->id)->unique('id')->values();
     }
@@ -155,6 +167,9 @@ class PermisoLaboralService
                 $lista = $lista->merge(PermisoSolicitud::with('empleado.tercero', 'tipo')->where('estado', 'pendiente_jefe')
                     ->whereIn('empleado_id', $ids)->get()
                     ->filter(fn (PermisoSolicitud $s) => $this->aprobadorJefe($s->empleado)?->id === $user->id));
+                $lista = $lista->merge(PermisoSolicitud::with('empleado.tercero', 'tipo')->where('estado', 'pendiente_director')
+                    ->whereIn('empleado_id', $ids)->get()
+                    ->filter(fn (PermisoSolicitud $s) => $this->aprobadorDirector($s->empleado)?->id === $user->id));
             }
         }
         if ($this->puede($user, self::PERM_TH_CORREO) && $this->esTalentoHumano($user)) {
@@ -181,6 +196,23 @@ class PermisoLaboralService
         }
 
         return null;
+    }
+
+    /** Director (con usuario) que firma el paso 2: el director_id del cargo del colaborador. */
+    public function aprobadorDirector(Empleado $empleado): ?User
+    {
+        $director = $this->resolver->directorDe($empleado);
+        $u = ($director && $director->id !== $empleado->id) ? $director->user : null;
+
+        return ($u && !$u->bloqueado) ? $u : null;
+    }
+
+    /** Estado al que pasa tras la firma del jefe: al director, salvo que no haya o sea quien ya firmó. */
+    private function siguienteTrasJefe(PermisoSolicitud $s, int $jefeUserId): array
+    {
+        $director = $this->aprobadorDirector($s->empleado);
+
+        return ($director && $director->id !== $jefeUserId) ? ['pendiente_director', $director] : ['pendiente_th', null];
     }
 
     // ── Crear ────────────────────────────────────────────────────────────────
@@ -319,16 +351,38 @@ class PermisoLaboralService
 
     public function aprobarJefe(User $user, PermisoSolicitud $s, ?string $observacion): bool
     {
+        if ($s->estado === 'pendiente_director') {
+            return $this->aprobarDirector($user, $s, $observacion);
+        }
         $rol = $this->rolDeJefe($user, $s);
-        abort_unless($rol && $this->puede($user, self::PERM_JEFE), 403, 'No eres el jefe de este colaborador.');
+        abort_unless($rol && $this->puedeResolverJefe($user, $s), 403, 'No eres el jefe inmediato de este colaborador.');
 
+        [$siguiente, $director] = $this->siguienteTrasJefe($s, $user->id);
         $ok = PermisoSolicitud::whereKey($s->id)->where('estado', 'pendiente_jefe')->update([
-            'estado' => 'pendiente_th', 'jefe_user_id' => $user->id, 'jefe_rol' => $rol,
+            'estado' => $siguiente, 'jefe_user_id' => $user->id, 'jefe_rol' => $rol,
             'jefe_fecha' => now(), 'jefe_observacion' => $this->limpio($observacion),
         ]) > 0;
         if ($ok) {
             $s->refresh();
-            $this->auditoria("Permiso laboral #{$s->id} aprobado por el jefe (" . AuditoriaController::refUsuario($user->id) . ", {$rol}); pasa a Talento Humano");
+            $this->auditoria("Permiso laboral #{$s->id} aprobado por el jefe (" . AuditoriaController::refUsuario($user->id) . ", {$rol}); pasa "
+                . ($director ? 'al director (' . AuditoriaController::refUsuario($director->id) . ')' : 'a Talento Humano'));
+            $director ? $this->avisar($s, 'director', $director) : $this->avisarTalentoHumano($s);
+        }
+
+        return $ok;
+    }
+
+    public function aprobarDirector(User $user, PermisoSolicitud $s, ?string $observacion): bool
+    {
+        abort_unless($this->puedeResolverDirector($user, $s), 403, 'No eres el director de este colaborador.');
+
+        $ok = PermisoSolicitud::whereKey($s->id)->where('estado', 'pendiente_director')->update([
+            'estado' => 'pendiente_th', 'director_user_id' => $user->id,
+            'director_fecha' => now(), 'director_observacion' => $this->limpio($observacion),
+        ]) > 0;
+        if ($ok) {
+            $s->refresh();
+            $this->auditoria("Permiso laboral #{$s->id} aprobado por el director (" . AuditoriaController::refUsuario($user->id) . '); pasa a Talento Humano');
             $this->avisarTalentoHumano($s);
         }
 
@@ -364,6 +418,10 @@ class PermisoLaboralService
             abort_unless($this->puedeResolverJefe($user, $s), 403, 'No eres el jefe de este colaborador.');
             $paso = 'jefe';
             $extra = ['jefe_user_id' => $user->id, 'jefe_rol' => $this->rolDeJefe($user, $s), 'jefe_fecha' => now()];
+        } elseif ($s->estado === 'pendiente_director') {
+            abort_unless($this->puedeResolverDirector($user, $s), 403, 'No eres el director de este colaborador.');
+            $paso = 'director';
+            $extra = ['director_user_id' => $user->id, 'director_fecha' => now()];
         } elseif ($s->estado === 'pendiente_th') {
             abort_unless($this->puedeResolverTh($user, $s), 403, 'Solo Talento Humano resuelve este paso.');
             $paso = 'th';
@@ -377,7 +435,7 @@ class PermisoLaboralService
         ]) > 0;
         if ($ok) {
             $s->refresh();
-            $this->auditoria("Permiso laboral #{$s->id} rechazado por " . ($paso === 'jefe' ? 'el jefe' : 'Talento Humano') . ' (' . AuditoriaController::refUsuario($user->id) . "): {$motivo}");
+            $this->auditoria("Permiso laboral #{$s->id} rechazado por " . ['jefe' => 'el jefe', 'director' => 'el director', 'th' => 'Talento Humano'][$paso] . ' (' . AuditoriaController::refUsuario($user->id) . "): {$motivo}");
             $this->avisar($s, 'resuelta', $s->empleado->user);
         }
 
@@ -414,10 +472,13 @@ class PermisoLaboralService
         $this->auditoria("Permiso laboral #{$s->id} cancelado por el propio colaborador " . AuditoriaController::refColaborador($s->empleado_id)
             . ($previo === 'aprobada' ? ' (ya estaba aprobado)' : '') . ": {$s->motivo_cancelacion}");
 
+        $firmaron = collect([$s->jefe_user_id, $s->director_user_id])->filter()->map(fn ($id) => User::find($id));
         if ($previo === 'pendiente_jefe') {
             $destinos = collect([$this->aprobadorJefe($s->empleado)]);
+        } elseif ($previo === 'pendiente_director') {
+            $destinos = $firmaron->push($this->aprobadorDirector($s->empleado));
         } else {
-            $destinos = $this->destinatariosTalentoHumano($s)->push($s->jefe_user_id ? User::find($s->jefe_user_id) : null);
+            $destinos = $this->destinatariosTalentoHumano($s)->merge($firmaron);
         }
         $solicitanteUserId = $s->empleado->user?->id;
         $destinos->filter()->reject(fn (User $u) => $u->bloqueado || $u->id === $solicitanteUserId)
