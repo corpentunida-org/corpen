@@ -117,6 +117,12 @@ class PermisoSolicitud extends Model
         return $inicio;
     }
 
+    /** Pendiente y sin ninguna firma todavía: cambiarla después saltaría lo que ya aprobaron. */
+    public function esEditable(): bool
+    {
+        return $this->estaPendiente() && !$this->jefe_user_id && !$this->director_user_id && !$this->th_user_id;
+    }
+
     /** Pendiente, o aprobado que todavía no empieza (lo ya disfrutado no se cancela). */
     public function esCancelable(): bool
     {

@@ -2572,7 +2572,9 @@ Route::prefix('sgrh')
         Route::get('permisos/bandeja', [SgrhPermisoSolicitudController::class, 'bandeja'])->name('permiso.solicitud.bandeja');
         Route::get('permisos/alertas', [SgrhPermisoSolicitudController::class, 'alertas'])->name('permiso.alertas');
         Route::get('permisos/{permiso}', [SgrhPermisoSolicitudController::class, 'show'])->whereNumber('permiso')->name('permiso.solicitud.show');
-        Route::put('permisos/{permiso}/cancelar', [SgrhPermisoSolicitudController::class, 'cancelar'])->whereNumber('permiso')->name('permiso.solicitud.cancelar');
+        Route::get('permisos/{permiso}/editar', [SgrhPermisoSolicitudController::class, 'edit'])->whereNumber('permiso')->name('permiso.solicitud.edit');
+        Route::put('permisos/{permiso}', [SgrhPermisoSolicitudController::class, 'update'])->whereNumber('permiso')->name('permiso.solicitud.update');
+        Route::put('permisos/{permiso}/cancelar',[SgrhPermisoSolicitudController::class, 'cancelar'])->whereNumber('permiso')->name('permiso.solicitud.cancelar');
         Route::put('permisos/{permiso}/rechazar', [SgrhPermisoSolicitudController::class, 'rechazar'])->whereNumber('permiso')->name('permiso.solicitud.rechazar');
         Route::get('permisos/{permiso}/soporte', [SgrhPermisoSolicitudController::class, 'verSoporte'])->whereNumber('permiso')->name('permiso.solicitud.soporte');
         Route::post('permisos/{permiso}/soporte', [SgrhPermisoSolicitudController::class, 'adjuntarSoporte'])->whereNumber('permiso')->name('permiso.solicitud.soporte.store');

@@ -52,7 +52,52 @@ class PermisoSolicitudController extends Controller
     public function store(Request $request)
     {
         $user = Auth::user();
-        $datos = $request->validate([
+        $datos = $this->validarFormulario($request);
+
+        // Solo Talento Humano registra a nombre de otro colaborador.
+        $empleado = (!empty($datos['empleado_id']) && $this->servicio->esTalentoHumano($user))
+            ? Empleado::where('estado', 'activo')->findOrFail($datos['empleado_id'])
+            : $this->servicio->empleadoDe($user);
+        if (!$empleado) {
+            return back()->withInput()->with('error', 'Tu cuenta no está vinculada a ningún colaborador. Contacta a Talento Humano.');
+        }
+
+        $s = $this->servicio->crear($empleado, $this->datosPermiso($datos), $request->file('soporte'), $user);
+
+        $msg = $s->estado === 'pendiente_jefe' ? 'Permiso enviado a tu jefe inmediato.' : 'Permiso enviado a Talento Humano (el cargo no tiene jefe inmediato ni director con usuario).';
+
+        return redirect()->route('sgrh.permiso.solicitud.show', $s)->with('success', $msg);
+    }
+
+    public function edit(PermisoSolicitud $permiso)
+    {
+        abort_unless($this->servicio->puedeEditar(Auth::user(), $permiso), 403, 'Este permiso ya no se puede editar: alguien ya lo firmó.');
+
+        return view('sgrh.permiso.solicitud.create', [
+            'editar' => $permiso->load('empleado.tercero'),
+            'empleado' => $permiso->empleado,
+            'tipos' => PermisoTipo::activos()->get(),
+            'colaboradores' => collect(),
+        ]);
+    }
+
+    public function update(Request $request, PermisoSolicitud $permiso)
+    {
+        $user = Auth::user();
+        abort_unless($this->servicio->puedeEditar($user, $permiso), 403, 'Este permiso ya no se puede editar: alguien ya lo firmó.');
+        // Al editar, el soporte solo es obligatorio si el tipo lo exige y todavía no hay uno.
+        $datos = $this->validarFormulario($request, (bool) $permiso->soporte_ruta);
+        if (!$this->servicio->editar($user, $permiso, $this->datosPermiso($datos), $request->file('soporte'))) {
+            return redirect()->route('sgrh.permiso.solicitud.show', $permiso)
+                ->with('error', 'No se guardaron los cambios: alguien firmó el permiso mientras lo editabas.');
+        }
+
+        return redirect()->route('sgrh.permiso.solicitud.show', $permiso)->with('success', 'Permiso actualizado.');
+    }
+
+    private function validarFormulario(Request $request, bool $yaTieneSoporte = false): array
+    {
+        return $request->validate([
             'empleado_id' => ['nullable', 'integer'],
             'permiso_tipo_id' => ['required', 'integer'],
             'modalidad' => ['required', 'in:dias,horas'],
@@ -63,7 +108,8 @@ class PermisoSolicitudController extends Controller
             'motivo' => ['required', 'string', 'max:1000'],
             // Obligatorio al enviar si el tipo lo exige (marca «Requiere soporte» del catálogo).
             'soporte' => [
-                \Illuminate\Validation\Rule::requiredIf(fn () => (bool) PermisoTipo::whereKey((int) $request->input('permiso_tipo_id'))->value('requiere_soporte')),
+                \Illuminate\Validation\Rule::requiredIf(fn () => !$yaTieneSoporte
+                    && (bool) PermisoTipo::whereKey((int) $request->input('permiso_tipo_id'))->value('requiere_soporte')),
                 'nullable', ...self::SOPORTE,
             ],
         ], [
@@ -72,16 +118,11 @@ class PermisoSolicitudController extends Controller
             'permiso_tipo_id' => 'tipo de permiso', 'fecha_inicio' => 'fecha de inicio', 'fecha_fin' => 'fecha final',
             'hora_inicio' => 'hora de inicio', 'hora_fin' => 'hora final',
         ]);
+    }
 
-        // Solo Talento Humano registra a nombre de otro colaborador.
-        $empleado = (!empty($datos['empleado_id']) && $this->servicio->esTalentoHumano($user))
-            ? Empleado::where('estado', 'activo')->findOrFail($datos['empleado_id'])
-            : $this->servicio->empleadoDe($user);
-        if (!$empleado) {
-            return back()->withInput()->with('error', 'Tu cuenta no está vinculada a ningún colaborador. Contacta a Talento Humano.');
-        }
-
-        $s = $this->servicio->crear($empleado, [
+    private function datosPermiso(array $datos): array
+    {
+        return [
             'permiso_tipo_id' => (int) $datos['permiso_tipo_id'],
             'por_horas' => $datos['modalidad'] === 'horas',
             'fecha_inicio' => $datos['fecha_inicio'],
@@ -89,11 +130,7 @@ class PermisoSolicitudController extends Controller
             'hora_inicio' => $datos['hora_inicio'] ?? null,
             'hora_fin' => $datos['hora_fin'] ?? null,
             'motivo' => $datos['motivo'],
-        ], $request->file('soporte'), $user);
-
-        $msg = $s->estado === 'pendiente_jefe' ? 'Permiso enviado a tu jefe inmediato.' : 'Permiso enviado a Talento Humano (el cargo no tiene jefe inmediato ni director con usuario).';
-
-        return redirect()->route('sgrh.permiso.solicitud.show', $s)->with('success', $msg);
+        ];
     }
 
     public function show(PermisoSolicitud $permiso)
@@ -109,6 +146,7 @@ class PermisoSolicitudController extends Controller
             'puedeDirector' => $this->servicio->puedeResolverDirector($user, $permiso),
             'puedeTh' => $this->servicio->puedeResolverTh($user, $permiso),
             'puedeCancelar' => $this->servicio->puedeCancelar($user, $permiso),
+            'puedeEditar' => $this->servicio->puedeEditar($user, $permiso),
             'puedeAdjuntar' => $permiso->estaPendiente() && ($propia || $this->servicio->esTalentoHumano($user)),
             'aprobadorJefe' => $permiso->estado === 'pendiente_jefe' ? $this->servicio->aprobadorJefe($permiso->empleado) : null,
             // Director que firmará (se muestra mientras su paso no haya pasado).

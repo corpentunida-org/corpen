@@ -22,6 +22,7 @@
                         <th>Duración</th>
                         <th class="text-center">Soporte</th>
                         <th class="text-center">Estado</th>
+                        <th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -37,9 +38,14 @@
                                 @else — @endif
                             </td>
                             <td class="text-center">@include('sgrh.permiso._estado', ['s' => $s])</td>
+                            <td class="text-end pe-4">
+                                @if ($s->esEditable())
+                                    <a href="{{ route('sgrh.permiso.solicitud.edit', $s) }}" class="btn btn-sm btn-outline-primary py-0 px-2" title="Editar (nadie lo ha firmado todavía)"><i class="bi bi-pencil"></i> Editar</a>
+                                @endif
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="py-5 text-center text-muted">No tienes permisos registrados.</td></tr>
+                        <tr><td colspan="7" class="py-5 text-center text-muted">No tienes permisos registrados.</td></tr>
                     @endforelse
                 </tbody>
             </table>

@@ -105,10 +105,13 @@
         </div>
     @endif
 
-    @if ($puedeJefe || $puedeDirector || $puedeTh || $puedeCancelar)
+    @if ($puedeJefe || $puedeDirector || $puedeTh || $puedeCancelar || $puedeEditar)
         <div class="card">
             <div class="card-body p-4">
                 <h5 class="fw-bold mb-3">Acciones</h5>
+                @if ($puedeEditar)
+                    <a href="{{ route('sgrh.permiso.solicitud.edit', $s) }}" class="btn btn-outline-primary"><i class="bi bi-pencil"></i> Editar</a>
+                @endif
                 @if ($puedeJefe)
                     <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalAprobarJefe"><i class="bi bi-check-circle"></i> Aprobar (jefe)</button>
                 @endif

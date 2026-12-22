@@ -259,6 +259,49 @@ class PermisoLaboralService
         return $s;
     }
 
+    /** El solicitante (o quien la registró a su nombre) la edita mientras nadie la haya firmado. */
+    public function puedeEditar(User $user, PermisoSolicitud $s): bool
+    {
+        return $s->esEditable() && ($this->esPropia($user, $s) || $s->creado_por_user_id === $user->id);
+    }
+
+    /**
+     * Cambia tipo, fechas/horas, motivo y (opcional) el soporte. No cambia el estado ni el
+     * aprobador: sigue en el mismo paso. El update va con where(estado, sin firma) para no pisar
+     * una firma que llegue al mismo tiempo.
+     *
+     * @param array{permiso_tipo_id:int, por_horas:bool, fecha_inicio:string, fecha_fin:?string, hora_inicio:?string, hora_fin:?string, motivo:string} $datos
+     */
+    public function editar(User $user, PermisoSolicitud $s, array $datos, ?UploadedFile $soporte): bool
+    {
+        abort_unless($this->puedeEditar($user, $s), 403);
+        $tipo = PermisoTipo::where('activo', true)->find($datos['permiso_tipo_id']);
+        if (!$tipo) {
+            throw ValidationException::withMessages(['permiso_tipo_id' => 'El tipo de permiso no existe o está inactivo.']);
+        }
+        [$campos, $dias, $horas] = $this->validarFechas($s->empleado, $datos, $s->id);
+
+        $ok = PermisoSolicitud::whereKey($s->id)->where('estado', $s->estado)
+            ->whereNull('jefe_user_id')->whereNull('director_user_id')->whereNull('th_user_id')
+            ->update($campos + [
+                'permiso_tipo_id' => $tipo->id,
+                'dias_habiles' => $dias,
+                'horas' => $horas,
+                'motivo' => trim($datos['motivo']),
+            ]) > 0;
+        if (!$ok) {
+            return false;
+        }
+
+        $s->refresh();
+        if ($soporte) {
+            $this->guardarSoporte($s, $soporte);
+        }
+        $this->auditoria("Permiso laboral #{$s->id} editado por el solicitante ({$tipo->nombre}, {$s->fechas_texto})");
+
+        return true;
+    }
+
     /** @return array{0: array, 1: ?float, 2: ?float} campos de fecha/hora normalizados, días hábiles, horas */
     private function validarFechas(Empleado $empleado, array $d, ?int $ignorarId = null): array
     {

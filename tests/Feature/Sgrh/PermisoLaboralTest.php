@@ -235,6 +235,60 @@ class PermisoLaboralTest extends TestCase
         $this->assertSame('jefe', $s->rechazada_en);
     }
 
+    public function test_el_colaborador_edita_mientras_nadie_lo_ha_firmado(): void
+    {
+        $this->solicitar($this->uAna, ['fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
+        $s = PermisoSolicitud::where('empleado_id', $this->ana->id)->firstOrFail();
+        $this->solicitar($this->uAna, ['fecha_inicio' => '2027-02-10'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.mis'))->assertOk()->assertSee(route('sgrh.permiso.solicitud.edit', $s));
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.show', $s))->assertOk()->assertSee('Editar');
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.edit', $s))->assertOk()
+            ->assertSee('Editar permiso #' . $s->id)->assertSee('value="2027-02-03"', false)->assertSee('Guardar cambios');
+        // Ni el jefe ni otro colaborador editan la solicitud de Ana.
+        $this->actingAs($this->uJulia)->get(route('sgrh.permiso.solicitud.edit', $s))->assertForbidden();
+        $this->actingAs($this->uPedro)->put(route('sgrh.permiso.solicitud.update', $s), ['fecha_inicio' => '2027-02-04'])->assertForbidden();
+
+        $editar = fn (array $d) => $this->actingAs($this->uAna)->put(route('sgrh.permiso.solicitud.update', $s), $d + [
+            'permiso_tipo_id' => $this->casa->id, 'modalidad' => 'dias', 'motivo' => 'Prueba',
+        ]);
+        // Mismas validaciones que al crear: no puede chocar con su otro permiso (pero sí consigo mismo).
+        $editar(['fecha_inicio' => '2027-02-10'])->assertSessionHasErrors('fecha_inicio');
+        $editar(['modalidad' => 'horas', 'fecha_inicio' => '2027-02-03', 'hora_inicio' => '08:00', 'hora_fin' => '10:30', 'motivo' => 'Solo la mañana'])
+            ->assertRedirect(route('sgrh.permiso.solicitud.show', $s))->assertSessionHas('success');
+        $s->refresh();
+        $this->assertSame('pendiente_jefe', $s->estado);
+        $this->assertTrue($s->por_horas);
+        $this->assertEquals(2.5, (float) $s->horas);
+        $this->assertNull($s->dias_habiles);
+        $this->assertSame('Solo la mañana', $s->motivo);
+        // Exige soporte si el tipo nuevo lo pide y no tiene uno.
+        $editar(['permiso_tipo_id' => $this->cita->id, 'fecha_inicio' => '2027-02-03'])->assertSessionHasErrors('soporte');
+
+        // Firmado por el jefe: ya no se edita (sí se puede cancelar).
+        $this->actingAs($this->uJulia)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $s))->assertSessionHas('success');
+        $this->assertFalse($s->fresh()->esEditable());
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.edit', $s))->assertForbidden();
+        $editar(['fecha_inicio' => '2027-02-04'])->assertForbidden();
+        $this->actingAs($this->uAna)->get(route('sgrh.permiso.solicitud.mis'))->assertDontSee(route('sgrh.permiso.solicitud.edit', $s));
+        $this->assertSame('2027-02-03', $s->fresh()->fecha_inicio->toDateString());
+    }
+
+    public function test_sin_jefe_se_edita_en_talento_humano_hasta_que_lo_resuelvan(): void
+    {
+        $this->solicitar($this->uPedro, ['fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
+        $s = PermisoSolicitud::where('empleado_id', $this->pedro->id)->firstOrFail();
+        $this->assertSame('pendiente_th', $s->estado);
+        $this->assertTrue($s->esEditable());
+        $this->actingAs($this->uPedro)->put(route('sgrh.permiso.solicitud.update', $s), [
+            'permiso_tipo_id' => $this->casa->id, 'modalidad' => 'dias', 'fecha_inicio' => '2027-02-04', 'motivo' => 'Cambio',
+        ])->assertSessionHas('success');
+        $this->assertSame('2027-02-04', $s->fresh()->fecha_inicio->toDateString());
+
+        $this->actingAs($this->th)->put(route('sgrh.permiso.solicitud.aprobar-th', $s), ['remunerado' => '1'])->assertSessionHas('success');
+        $this->actingAs($this->uPedro)->get(route('sgrh.permiso.solicitud.edit', $s))->assertForbidden();
+    }
+
     public function test_colaborador_cancela_mientras_esta_pendiente(): void
     {
         $this->solicitar($this->uAna, ['fecha_inicio' => '2027-02-03'])->assertSessionHasNoErrors();
