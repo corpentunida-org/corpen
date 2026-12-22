@@ -42,6 +42,8 @@ class PermisoLaboralService
     /** Quién recibe el correo del paso de Talento Humano (solo TH; los admins ven la bandeja sin correo). */
     public const PERM_TH_CORREO = 'sgrh.permiso.th.correo';
     public const PERM_TIPOS = 'sgrh.permiso.tipo.gestionar';
+    /** Administrador de consulta: ve todos los permisos (bandeja, detalle, soporte, tablero) sin aprobar ni rechazar. */
+    public const PERM_CONSULTA = 'sgrh.permiso.consulta';
 
     /** Días hacia atrás que se aceptan (permisos que se registran después: incapacidad, calamidad). */
     public const DIAS_ATRAS = 60;
@@ -66,6 +68,12 @@ class PermisoLaboralService
     public function esTalentoHumano(User $user): bool
     {
         return $this->puede($user, self::PERM_TH);
+    }
+
+    /** Ve todos los permisos: Talento Humano o el administrador de consulta. */
+    public function verTodos(User $user): bool
+    {
+        return $this->esTalentoHumano($user) || $this->puede($user, self::PERM_CONSULTA);
     }
 
     public function esPropia(User $user, PermisoSolicitud $s): bool
@@ -109,7 +117,7 @@ class PermisoLaboralService
 
     public function puedeVer(User $user, PermisoSolicitud $s): bool
     {
-        return $this->esPropia($user, $s) || $this->esTalentoHumano($user) || $this->rolDeJefe($user, $s) !== null
+        return $this->esPropia($user, $s) || $this->verTodos($user) || $this->rolDeJefe($user, $s) !== null
             || $this->jefesAInformar($s)->contains('id', $user->id);
     }
 
@@ -130,10 +138,10 @@ class PermisoLaboralService
         ])->filter(fn (?User $u) => $u && !$u->bloqueado && $u->id !== $s->empleado?->user?->id)->unique('id')->values();
     }
 
-    /** Bandeja: todas para Talento Humano; para un jefe, las de su equipo directo y extendido. */
+    /** Bandeja: todas para Talento Humano y el administrador de consulta; para un jefe, las de su equipo directo y extendido. */
     public function visiblesPara(User $user): Builder
     {
-        if ($this->esTalentoHumano($user)) {
+        if ($this->verTodos($user)) {
             return PermisoSolicitud::query();
         }
         $yo = $this->empleadoDe($user);

@@ -2,7 +2,7 @@
     <div class="row mb-4 align-items-end">
         <div class="col-md-8">
             <h2 class="fw-bold text-dark mb-1">Aprobar permisos</h2>
-            <p class="text-muted mb-0">{{ $esTh ? 'Talento Humano: todos los colaboradores.' : 'Permisos de tu equipo.' }}</p>
+            <p class="text-muted mb-0">{{ $esTh ? 'Talento Humano: todos los colaboradores.' : ($verTodos ? 'Todos los colaboradores (solo consulta).' : 'Permisos de tu equipo.') }}</p>
         </div>
         <div class="col-md-4 text-md-end">
             @if ($esTh)

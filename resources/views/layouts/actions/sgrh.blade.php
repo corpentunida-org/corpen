@@ -72,7 +72,7 @@
                 </a>
             </li>
         @endcan
-        @canany(['sgrh.permiso.solicitud.index', 'sgrh.permiso.th'])
+        @canany(['sgrh.permiso.solicitud.index', 'sgrh.permiso.th', 'sgrh.permiso.consulta'])
             <li class="nxl-item {{ request()->routeIs('sgrh.permiso.tablero') ? 'active' : '' }}">
                 <a class="nxl-link" href="{{ route('sgrh.permiso.tablero') }}">
                     <span class="nxl-micon"><i class="bi bi-bar-chart-line"></i></span>
@@ -80,7 +80,7 @@
                 </a>
             </li>
         @endcanany
-        @canany(['sgrh.permiso.solicitud.resolver', 'sgrh.permiso.th'])
+        @canany(['sgrh.permiso.solicitud.resolver', 'sgrh.permiso.th', 'sgrh.permiso.consulta'])
             <li class="nxl-item {{ request()->routeIs('sgrh.permiso.solicitud.bandeja') || request()->routeIs('sgrh.permiso.solicitud.show') ? 'active' : '' }}">
                 <a class="nxl-link" href="{{ route('sgrh.permiso.solicitud.bandeja') }}">
                     <span class="nxl-micon"><i class="bi bi-clipboard-check"></i></span>

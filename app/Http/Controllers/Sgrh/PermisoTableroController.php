@@ -6,6 +6,7 @@ use App\Http\Controllers\AuditoriaController;
 use App\Http\Controllers\Controller;
 use App\Models\Sgrh\Area;
 use App\Models\Sgrh\PermisoTipo;
+use App\Services\Sgrh\PermisoLaboralService;
 use App\Services\Sgrh\PermisoTableroExportador;
 use App\Services\Sgrh\PermisoTableroService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -69,7 +70,7 @@ class PermisoTableroController extends Controller
             'ausentes_mes' => ['nullable', 'date_format:Y-m'],
         ]);
         $user = Auth::user();
-        abort_unless($user->can('sgrh.permiso.solicitud.index') || $user->can('sgrh.permiso.th'), 403);
+        abort_unless($user->can('sgrh.permiso.solicitud.index') || $user->can('sgrh.permiso.th') || $user->can(PermisoLaboralService::PERM_CONSULTA), 403);
         $alcance = $this->tablero->alcance($user);
         $f = $this->tablero->filtros($request->only('desde', 'hasta', 'mes', 'area', 'empleado', 'tipo', 'estado'));
 
@@ -81,7 +82,7 @@ class PermisoTableroController extends Controller
             'ausentesTitulo' => $request->filled('ausentes_mes')
                 ? 'en ' . Carbon::createFromFormat('Y-m-d', $request->input('ausentes_mes') . '-01')->locale('es')->translatedFormat('F \\d\\e Y')
                 : 'esta semana',
-            'alcanceTexto' => $alcance === null ? 'Talento Humano: todos los colaboradores' : (count($alcance) > 1 ? 'Tu equipo y tus permisos' : 'Tus permisos'),
+            'alcanceTexto' => $alcance === null ? 'Todos los colaboradores' : (count($alcance) > 1 ? 'Tu equipo y tus permisos' : 'Tus permisos'),
             'filtrosTexto' => $this->tablero->filtrosTexto($f),
             'detalle' => $conDetalle ? $this->tablero->detalle($alcance, $f) : collect(),
             'conCedula' => $alcance === null,

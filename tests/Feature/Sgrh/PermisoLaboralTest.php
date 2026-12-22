@@ -375,6 +375,34 @@ class PermisoLaboralTest extends TestCase
         Mail::assertNotSent(PermisoLaboralMail::class, fn ($m) => $m->hasTo($this->th->email) && $m->paso === 'cancelada');
     }
 
+    public function test_el_administrador_de_consulta_ve_todos_los_permisos_sin_resolverlos(): void
+    {
+        $admin = $this->usuario(['sgrh.permiso.consulta']);
+        $aprobado = $this->permiso($this->pedro, 'aprobada', '2027-04-05', '2027-04-05', ['th_user_id' => $this->th->id]);
+        $pendiente = $this->permiso($this->ana, 'pendiente_jefe', '2027-04-12', '2027-04-12');
+        $aprobado->update(['soporte_ruta' => 'sgrh_permisos/prueba/consulta.pdf', 'soporte_nombre' => 'consulta.pdf', 'soporte_disco' => 'local']);
+        Storage::disk('local')->put('sgrh_permisos/prueba/consulta.pdf', '%PDF-1.4 prueba');
+
+        // Bandeja: arranca en los aprobados y ve todos los colaboradores.
+        $this->actingAs($admin)->get(route('sgrh.permiso.solicitud.bandeja'))->assertOk()
+            ->assertSee('solo consulta')->assertSee(route('sgrh.permiso.solicitud.show', $aprobado))->assertDontSee(route('sgrh.permiso.solicitud.show', $pendiente));
+        $this->actingAs($admin)->get(route('sgrh.permiso.solicitud.bandeja', ['estado' => 'todos']))->assertOk()
+            ->assertSee(route('sgrh.permiso.solicitud.show', $pendiente));
+
+        // Detalle y soporte sí; aprobar, rechazar o registrar a nombre de otro, no.
+        $this->actingAs($admin)->get(route('sgrh.permiso.solicitud.show', $aprobado))->assertOk()
+            ->assertDontSee('Aprobar (')->assertDontSee('modalRechazar');
+        $this->actingAs($admin)->get(route('sgrh.permiso.solicitud.soporte', $aprobado))->assertOk();
+        $this->actingAs($admin)->put(route('sgrh.permiso.solicitud.aprobar-jefe', $pendiente), [])->assertForbidden();
+        $this->actingAs($admin)->put(route('sgrh.permiso.solicitud.rechazar', $pendiente), ['motivo_rechazo' => 'x'])->assertForbidden();
+        $this->assertSame('pendiente_jefe', $pendiente->fresh()->estado);
+
+        // Tablero con todos los colaboradores.
+        $this->actingAs($admin)->get(route('sgrh.permiso.tablero', ['desde' => '2027-04-01', 'hasta' => '2027-04-30']))->assertOk()
+            ->assertSee('Todos los colaboradores');
+        Storage::disk('local')->deleteDirectory('sgrh_permisos/prueba');
+    }
+
     public function test_permiso_aprobado_que_ya_empezo_no_se_cancela(): void
     {
         // Ahora: 2026-12-15 08:00.
@@ -593,7 +621,7 @@ class PermisoLaboralTest extends TestCase
         $this->assertCount(0, $svc->ausentes($svc->alcance($this->uPedro), null)['filas']);
 
         $this->actingAs($this->th)->get(route('sgrh.permiso.tablero'))->assertOk()
-            ->assertSee('Tablero de permisos')->assertSee('Talento Humano: todos los colaboradores')->assertSee('graficaTendencia', false)
+            ->assertSee('Tablero de permisos')->assertSee('Todos los colaboradores')->assertSee('graficaTendencia', false)
             ->assertSee('data-no-loading download', false);   // la descarga no deja pegado el indicador de carga
         $this->actingAs($this->uPedro)->get(route('sgrh.permiso.tablero', ['estado' => 'aprobada', 'area' => 999999]))->assertOk()->assertSee('Tus permisos');
         $sinPermiso = $this->usuario([]);

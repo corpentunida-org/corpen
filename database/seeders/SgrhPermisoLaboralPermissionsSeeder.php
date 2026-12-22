@@ -27,6 +27,9 @@ class SgrhPermisoLaboralPermissionsSeeder extends Seeder
             // Recibe por correo los permisos que llegan al paso de Talento Humano (solo el equipo de TH;
             // quien tenga sgrh.permiso.th sin este permiso ve la bandeja pero no recibe correos).
             'sgrh.permiso.th.correo',
+            // Administrador de consulta: ve todos los permisos (bandeja, detalle, soporte, tablero, PDF y
+            // Excel) sin aprobar ni rechazar. Se agrega al perfil de quien administra, en la Matriz.
+            'sgrh.permiso.consulta',
         ];
 
         foreach ($permisos as $permiso) {

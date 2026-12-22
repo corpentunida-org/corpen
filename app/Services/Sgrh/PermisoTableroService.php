@@ -40,10 +40,10 @@ class PermisoTableroService
     ) {
     }
 
-    /** null = ve todo (Talento Humano); si no, ids de colaboradores que puede ver. */
+    /** null = ve todo (Talento Humano o administrador de consulta); si no, ids de colaboradores que puede ver. */
     public function alcance(User $user): ?array
     {
-        if ($this->permisos->esTalentoHumano($user)) {
+        if ($this->permisos->verTodos($user)) {
             return null;
         }
         $yo = $this->resolver->empleadoDeUsuario($user);

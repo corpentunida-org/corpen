@@ -143,8 +143,11 @@ class PermisoSolicitudController extends Controller
     {
         $user = Auth::user();
         $esTh = $this->servicio->esTalentoHumano($user);
-        abort_unless($esTh || $user->can(PermisoLaboralService::PERM_JEFE), 403);
-        $estado = $request->input('estado', $esTh ? 'pendiente_th' : 'pendientes');
+        $verTodos = $this->servicio->verTodos($user);
+        $esJefe = $user->can(PermisoLaboralService::PERM_JEFE);
+        abort_unless($verTodos || $esJefe, 403);
+        // El administrador de consulta (sin pasos que resolver) arranca en los permisos otorgados.
+        $estado = $request->input('estado', $esTh ? 'pendiente_th' : ($esJefe ? 'pendientes' : 'aprobada'));
         $query = $this->servicio->visiblesPara($user)->with('empleado.tercero', 'tipo');
         if ($estado === 'pendientes') {
             $query->pendientes();
@@ -166,6 +169,7 @@ class PermisoSolicitudController extends Controller
             'solicitudes' => $solicitudes,
             'estado' => $estado,
             'esTh' => $esTh,
+            'verTodos' => $verTodos,
             'tipos' => PermisoTipo::orderBy('nombre')->get(['id', 'nombre']),
         ]);
     }
