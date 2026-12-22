@@ -91,7 +91,7 @@ class PermisoSolicitudController extends Controller
             'motivo' => $datos['motivo'],
         ], $request->file('soporte'), $user);
 
-        $msg = $s->estado === 'pendiente_jefe' ? 'Permiso enviado a tu jefe inmediato.' : 'Permiso enviado a Talento Humano (el cargo no tiene jefe inmediato con usuario).';
+        $msg = $s->estado === 'pendiente_jefe' ? 'Permiso enviado a tu jefe inmediato.' : 'Permiso enviado a Talento Humano (el cargo no tiene jefe inmediato ni director con usuario).';
 
         return redirect()->route('sgrh.permiso.solicitud.show', $s)->with('success', $msg);
     }
@@ -100,16 +100,19 @@ class PermisoSolicitudController extends Controller
     {
         $user = Auth::user();
         abort_unless($this->servicio->puedeVer($user, $permiso), 403);
-        $permiso->load('empleado.tercero', 'empleado.contratoActivo.cargo', 'tipo', 'jefe', 'talentoHumano', 'creadoPor');
+        $permiso->load('empleado.tercero', 'empleado.contratoActivo.cargo', 'tipo', 'jefe', 'director', 'talentoHumano', 'creadoPor');
         $propia = $this->servicio->esPropia($user, $permiso);
 
         return view('sgrh.permiso.solicitud.show', [
             'solicitud' => $permiso,
             'puedeJefe' => $this->servicio->puedeResolverJefe($user, $permiso),
+            'puedeDirector' => $this->servicio->puedeResolverDirector($user, $permiso),
             'puedeTh' => $this->servicio->puedeResolverTh($user, $permiso),
             'puedeCancelar' => $this->servicio->puedeCancelar($user, $permiso),
             'puedeAdjuntar' => $permiso->estaPendiente() && ($propia || $this->servicio->esTalentoHumano($user)),
             'aprobadorJefe' => $permiso->estado === 'pendiente_jefe' ? $this->servicio->aprobadorJefe($permiso->empleado) : null,
+            // Director que firmará (se muestra mientras su paso no haya pasado).
+            'aprobadorDirector' => in_array($permiso->estado, ['pendiente_jefe', 'pendiente_director'], true) ? $this->servicio->aprobadorDirector($permiso->empleado) : null,
         ]);
     }
 
@@ -141,7 +144,7 @@ class PermisoSolicitudController extends Controller
         $user = Auth::user();
         $esTh = $this->servicio->esTalentoHumano($user);
         abort_unless($esTh || $user->can(PermisoLaboralService::PERM_JEFE), 403);
-        $estado = $request->input('estado', $esTh ? 'pendiente_th' : 'pendiente_jefe');
+        $estado = $request->input('estado', $esTh ? 'pendiente_th' : 'pendientes');
         $query = $this->servicio->visiblesPara($user)->with('empleado.tercero', 'tipo');
         if ($estado === 'pendientes') {
             $query->pendientes();
@@ -169,12 +172,14 @@ class PermisoSolicitudController extends Controller
 
     public function aprobarJefe(Request $request, PermisoSolicitud $permiso)
     {
+        // Misma ruta para la firma del jefe y la del director: el servicio decide según el estado.
         $datos = $request->validate(['observacion' => ['nullable', 'string', 'max:1000']]);
         if (!$this->servicio->aprobarJefe(Auth::user(), $permiso, $datos['observacion'] ?? null)) {
             return back()->with('error', 'Este permiso ya había sido resuelto por otra persona.');
         }
 
-        return back()->with('success', 'Permiso aprobado. Pasa a Talento Humano.');
+        return back()->with('success', $permiso->fresh()->estado === 'pendiente_director'
+            ? 'Permiso aprobado. Pasa al director.' : 'Permiso aprobado. Pasa a Talento Humano.');
     }
 
     public function aprobarTh(Request $request, PermisoSolicitud $permiso)

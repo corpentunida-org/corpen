@@ -23,7 +23,7 @@ class VacacionSolicitudResueltaMail extends Mailable
 
         return new Envelope(
             from: new Address(config('mail.from.address'), config('mail.from.name')),
-            subject: "Tu solicitud de vacaciones fue {$estado}",
+            subject: "Corpentunida · Tu solicitud de vacaciones fue {$estado}",
         );
     }
 

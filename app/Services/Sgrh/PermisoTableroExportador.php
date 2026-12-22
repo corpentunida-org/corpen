@@ -12,7 +12,7 @@ class PermisoTableroExportador
     {
         $k = $d['resumen']['kpis'];
         $hojas = [TableroExcel::resumen('Tablero de permisos laborales', $d['alcanceTexto'], $d['filtrosTexto'], [
-            'Solicitudes del periodo' => $k['total'], 'Pendientes del jefe (hoy)' => $k['pendiente_jefe'],
+            'Solicitudes del periodo' => $k['total'], 'Pendientes del jefe (hoy)' => $k['pendiente_jefe'], 'Pendientes del director (hoy)' => $k['pendiente_director'],
             'Pendientes de Talento Humano (hoy)' => $k['pendiente_th'], 'Aprobadas' => $k['aprobadas'],
             'Aprobadas remuneradas' => $k['remunerados'], 'Aprobadas no remuneradas' => $k['no_remunerados'],
             'Rechazadas' => $k['rechazadas'], 'Canceladas' => $k['canceladas'], 'Canceladas después de aprobadas' => $k['canceladas_aprobadas'],

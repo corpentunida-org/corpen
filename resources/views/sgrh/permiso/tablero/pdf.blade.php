@@ -19,6 +19,7 @@
         <tr>
             <td><div class="r">Solicitudes del periodo</div><div class="v">{{ $k['total'] }}</div></td>
             <td><div class="r">Pendientes del jefe (hoy)</div><div class="v">{{ $k['pendiente_jefe'] }}</div></td>
+            <td><div class="r">Pendientes del director (hoy)</div><div class="v">{{ $k['pendiente_director'] }}</div></td>
             <td><div class="r">Pendientes de TH (hoy)</div><div class="v">{{ $k['pendiente_th'] }}</div></td>
             <td><div class="r">Aprobadas</div><div class="v">{{ $k['aprobadas'] }}</div><div class="n">{{ $k['remunerados'] }} remun. · {{ $k['no_remunerados'] }} no remun.</div></td>
             <td><div class="r">Rechazadas</div><div class="v">{{ $k['rechazadas'] }}</div><div class="n">{{ $k['canceladas'] }} canceladas{{ $k['canceladas_aprobadas'] ? " ({$k['canceladas_aprobadas']} tras aprobar)" : '' }}</div></td>
