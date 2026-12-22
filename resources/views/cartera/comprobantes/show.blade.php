@@ -13,7 +13,7 @@
             {{-- Badge de Estado en el Header --}}
             <div class="ms-auto">
                 @if($comprobante->estado == 'conciliado')
-                    <span class="badge bg-success fs-5 px-4 py-2 rounded-pill shadow-sm"><i class="fas fa-check-circle text-white me-2"></i>Conciliado</span>
+                    <span class="badge bg-success fs-5 px-4 py-2 rounded-pill shadow-sm"><i class="fas fa-check-circle text-white me-2"></i>Pago identificado</span>
                 @elseif($comprobante->estado == 'rechazado')
                     <span class="badge bg-danger fs-5 px-4 py-2 rounded-pill shadow-sm"><i class="fas fa-times-circle text-white me-2"></i>Rechazado</span>
                 @else
@@ -29,7 +29,7 @@
                     <div class="card-header bg-transparent border-bottom border-light p-4 d-flex justify-content-between align-items-center">
                         <h4 class="fw-bolder m-0 text-dark fs-4"><i class="fas fa-file-pdf text-danger me-2"></i>Documento Adjunto</h4>
                         <span class="badge bg-light-primary text-primary fw-bolder px-3 py-2 fs-6">
-                            Transacción Bancaria ID: #{{ $comprobante->id_transaccion_bancaria ?? 'Pendiente de Conciliar' }}
+                            Transacción Bancaria ID: #{{ $comprobante->id_transaccion_bancaria ?? 'Pendiente de identificar' }}
                         </span>
                     </div>
                     

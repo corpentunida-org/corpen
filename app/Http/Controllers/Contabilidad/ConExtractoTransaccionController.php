@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Contabilidad;
 use App\Http\Controllers\Controller;
 use App\Models\Contabilidad\ConExtractoTransaccion;
 use App\Models\Contabilidad\ConCuentaBancaria;
+use App\Models\Cartera\CarComprobantePago;
+use App\Models\Recaudo\RecImputacionContable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB; // Añadido para inserción masiva
 use Maatwebsite\Excel\Facades\Excel;
@@ -19,17 +21,43 @@ class ConExtractoTransaccionController extends Controller
     /**
      * Muestra la vista de mantenimiento ultra-profesional.
      */
-    public function mantenimiento()
+    public function mantenimiento(Request $request)
     {
-        return view('contabilidad.mantenimiento');
+        $mtActivo = filter_var(
+            Cache::get('contabilidad_mantenimiento_active'),
+            FILTER_VALIDATE_BOOLEAN
+        );
+
+        if ($request->expectsJson()) {
+            return response()
+                ->json(['active' => $mtActivo])
+                ->header('Cache-Control', 'no-store, private');
+        }
+
+        return view('contabilidad.mantenimiento', compact('mtActivo'));
     }
+
     /**
      * Activa o desactiva el modo mantenimiento en la caché del sistema.
      */
     public function toggleMantenimiento(Request $request)
     {
-        Cache::forever('contabilidad_mantenimiento_active', $request->estado);
-        return response()->json(['success' => true, 'estado' => $request->estado]);
+        $validated = $request->validate([
+            'estado' => ['required', 'boolean'],
+        ]);
+        $estado = filter_var($validated['estado'], FILTER_VALIDATE_BOOLEAN);
+
+        Cache::forever('contabilidad_mantenimiento_active', $estado);
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'estado' => $estado]);
+        }
+
+        return redirect()
+            ->route('contabilidad.mantenimiento')
+            ->with('success', $estado
+                ? 'El mantenimiento de Contabilidad fue activado.'
+                : 'El mantenimiento de Contabilidad fue desactivado.');
     }
 
   /**
@@ -39,7 +67,8 @@ class ConExtractoTransaccionController extends Controller
     public function index(Request $request)
     {
         // 1. Recibir todas las variables del formulario unificado
-        $periodo   = $request->input('periodo', date('Y-m'));
+        $request->validate(['periodo' => ['nullable', 'date_format:Y-m']]);
+        $periodo   = $request->input('periodo') ?: date('Y-m');
         $banco_id  = $request->input('banco_id');
         $search    = $request->input('search');
         $estado    = $request->input('estado');
@@ -53,12 +82,9 @@ class ConExtractoTransaccionController extends Controller
         // ==========================================
         // Si el switch de "Rastreo Global" NO está activo, limitamos la carga al mes seleccionado
         if (!$is_global) {
-            $parts = explode('-', $periodo);
-            $year  = $parts[0] ?? date('Y');
-            $month = $parts[1] ?? date('m');
-
-            $query->whereYear('fecha_movimiento', $year)
-                  ->whereMonth('fecha_movimiento', $month);
+            $inicioPeriodo = Carbon::createFromFormat('!Y-m', $periodo);
+            $query->where('fecha_movimiento', '>=', $inicioPeriodo)
+                  ->where('fecha_movimiento', '<', $inicioPeriodo->copy()->addMonth());
         }
 
         // ==========================================
@@ -71,7 +97,7 @@ class ConExtractoTransaccionController extends Controller
             $query->where('id_con_cuentas_bancaria', $banco_id);
         }
 
-        // Filtro B: Por Estado de Conciliación
+        // Filtro B: Por estado de identificación de pagos
         if (!empty($estado)) {
             if ($estado === 'Conciliados') {
                 // Agrupamos las dos variantes de éxito bajo la misma etiqueta
@@ -101,11 +127,47 @@ class ConExtractoTransaccionController extends Controller
                            ->paginate(100)
                            ->withQueryString();
 
+        $transaccionIds = $extractos->getCollection()
+            ->pluck('id_transaccion')
+            ->filter()
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->values();
+        $comprobantesPorTransaccion = [];
+        $imputacionesPorTransaccion = [];
+
+        if ($transaccionIds->isNotEmpty()) {
+            $comprobantes = CarComprobantePago::with(['user', 'obligacion'])
+                ->linkedToTransactionIds($transaccionIds)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($comprobantes as $comprobante) {
+                foreach ($comprobante->id_transaccion_bancaria ?? [] as $transaccionId) {
+                    $transaccionId = (string) $transaccionId;
+                    if ($transaccionIds->contains($transaccionId)) {
+                        $comprobantesPorTransaccion[$transaccionId] ??= $comprobante;
+                    }
+                }
+            }
+
+            $imputaciones = RecImputacionContable::with('user')
+                ->whereIn('id_transaccion', $transaccionIds)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($imputaciones as $imputacion) {
+                $imputacionesPorTransaccion[(string) $imputacion->id_transaccion] ??= $imputacion;
+            }
+        }
+
         // Obtener solo las cuentas activas para el select del formulario
         $cuentas = ConCuentaBancaria::where('estado', 'Activa')->get();
 
         return view('contabilidad.extractos.index', compact(
             'extractos', 
+            'comprobantesPorTransaccion',
+            'imputacionesPorTransaccion',
             'cuentas', 
             'periodo', 
             'banco_id', 
@@ -404,16 +466,17 @@ class ConExtractoTransaccionController extends Controller
 
     public function conciliacion(Request $request)
     {
-        $periodo   = $request->input('periodo', date('Y-m'));
+        $request->validate(['periodo' => ['nullable', 'date_format:Y-m']]);
+        $periodo   = $request->input('periodo') ?: date('Y-m');
         $banco_id  = $request->input('banco_id');
         $search    = $request->input('search');
         $is_global = $request->has('is_global'); // Switch: ¿Buscar en toda la historia (ignorar mes)?
 
-        // LADO IZQUIERDO: EXTRACTOS BANCO (Siempre pendientes en la mesa de conciliación)
+        // LADO IZQUIERDO: extractos bancarios pendientes de identificación
         $queryBanco = ConExtractoTransaccion::with('cuentaBancaria')
                         ->where('estado_conciliacion', 'Pendiente');
 
-        // LADO DERECHO: CARTERA (Siempre no conciliados en la mesa de conciliación)
+        // LADO DERECHO: pagos de cartera aún no identificados
         $queryCartera = \App\Models\Cartera\CarComprobantePago::with(['tercero', 'obligacion', 'banco', 'user'])
                 ->where('estado', '!=', 'conciliado');
 
@@ -421,15 +484,12 @@ class ConExtractoTransaccionController extends Controller
         // LÓGICA DE PERIODO (Local vs Global)
         // ==========================================
         if (!$is_global) {
-            $parts = explode('-', $periodo);
-            $year  = $parts[0] ?? date('Y');
-            $month = $parts[1] ?? date('m');
+            $inicioPeriodo = Carbon::createFromFormat('!Y-m', $periodo);
+            $queryBanco->where('fecha_movimiento', '>=', $inicioPeriodo)
+                       ->where('fecha_movimiento', '<', $inicioPeriodo->copy()->addMonth());
 
-            $queryBanco->whereYear('fecha_movimiento', $year)
-                       ->whereMonth('fecha_movimiento', $month);
-
-            $queryCartera->whereYear('fecha_pago', $year)
-                         ->whereMonth('fecha_pago', $month);
+            $queryCartera->whereYear('fecha_pago', $inicioPeriodo->year)
+                         ->whereMonth('fecha_pago', $inicioPeriodo->month);
         }
 
         // ==========================================
@@ -498,7 +558,7 @@ class ConExtractoTransaccionController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', "¡Proceso completado! Se lograron conciliar $contador registros automáticamente.");
+        return redirect()->back()->with('success', "¡Proceso completado! Se identificaron $contador pagos automáticamente.");
     }
 
     public function conciliacionManual(Request $request)
@@ -537,7 +597,7 @@ class ConExtractoTransaccionController extends Controller
 
             $comprobante->save();
 
-            // 4. Actualizar masivamente TODOS los extractos seleccionados a 'Conciliado_Manual'
+            // 4. Actualizar masivamente el estado de los extractos seleccionados
             ConExtractoTransaccion::whereIn('id_transaccion', $idsTransacciones)
                 ->update(['estado_conciliacion' => 'Conciliado_Manual']);
 
@@ -553,7 +613,7 @@ class ConExtractoTransaccionController extends Controller
             return redirect()->back()->with('success', 'Los ' . count($idsTransacciones) . ' registros fueron vinculados manualmente con éxito.');
 
         } catch (\Exception $e) {
-            \Log::error("Error en conciliacionManual: " . $e->getMessage());
+            \Log::error("Error al identificar pagos manualmente: " . $e->getMessage());
             
             // Respuesta de error para el Modal
             if ($request->ajax() || $request->wantsJson() || $request->header('X-Requested-With') == 'XMLHttpRequest') {
@@ -600,7 +660,7 @@ class ConExtractoTransaccionController extends Controller
                     ];
                 });
 
-            // LADO DERECHO: CARTERA NO CONCILIADA (CERO TERCEROS AQUÍ)
+            // LADO DERECHO: cartera con pagos pendientes de identificación
             $cartera = \App\Models\Cartera\CarComprobantePago::with(['obligacion', 'banco']) 
                 ->where('estado', '!=', 'conciliado')
                 ->where(function($q) use ($search) {

@@ -180,11 +180,11 @@
                 </div>
             </div>
 
-            {{-- KPI 4: Conciliados --}}
+            {{-- KPI 4: Pagos identificados --}}
             <div class="col-sm-6 col-xl-3">
                 <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100 position-relative overflow-hidden transition-all">
                     <div class="d-flex align-items-center justify-content-between mb-3">
-                        <span class="text-muted fw-bold fs-8 text-uppercase tracking-wider">Conciliados</span>
+                        <span class="text-muted fw-bold fs-8 text-uppercase tracking-wider">Pagos identificados</span>
                         <div class="bg-info bg-opacity-10 text-info rounded-circle d-flex align-items-center justify-content-center shadow-xs" style="width: 42px; height: 42px;">
                             <i class="fas fa-check-circle fs-6"></i>
                         </div>
@@ -224,7 +224,7 @@
                 </a>
                 <a href="{{ route('cartera.comprobantes.index', ['estado' => 'conciliado', 'periodo' => $periodo, 'buscar' => request('buscar'), 'is_global' => request('is_global')]) }}"
                     class="sheet-tab {{ request('estado') == 'conciliado' ? 'active' : '' }}">
-                    Conciliados
+                    Pagos identificados
                 </a>
             </div>
 
@@ -341,7 +341,7 @@
 
                                 <td class="text-center p-0">
                                     @if($comprobante->estado == 'conciliado')
-                                        <div class="gs-badge gs-success">CONCILIADO</div>
+                                        <div class="gs-badge gs-success">IDENTIFICADO</div>
                                     @elseif($comprobante->estado == 'rechazado')
                                         <div class="gs-badge gs-danger">RECHAZADO</div>
                                     @else

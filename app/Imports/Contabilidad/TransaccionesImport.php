@@ -29,6 +29,14 @@ class TransaccionesImport implements ToCollection, WithHeadingRow, WithChunkRead
                     : Carbon::parse($row['fecha_movimiento'])->format('Y-m-d H:i:s');
             }
 
+            $estadoOriginal = $row['identificacion_de_pagos'] ?? $row['estado_conciliacion'] ?? 'Pendiente';
+            $estado = match ($estadoOriginal) {
+                'Pendiente de identificar' => 'Pendiente',
+                'Identificado automáticamente' => 'Conciliado_Auto',
+                'Identificado manualmente' => 'Conciliado_Manual',
+                default => $estadoOriginal,
+            };
+
             $datosParaUpsert[] = [
                 'id_transaccion'          => $row['id_transaccion'],
                 'fecha_movimiento'        => $fecha,
@@ -36,7 +44,7 @@ class TransaccionesImport implements ToCollection, WithHeadingRow, WithChunkRead
                 'valor_ingreso'           => isset($row['valor_ingreso']) ? (float)$row['valor_ingreso'] : null,
                 'referencia_oficina'      => $row['referencia_oficina'] ?? null,
                 'id_con_cuentas_bancaria' => $row['id_con_cuentas_bancaria'] ?? null,
-                'estado_conciliacion'     => $row['estado_conciliacion'] ?? 'Pendiente',
+                'estado_conciliacion'     => $estado,
                 'hash_transaccion'        => $row['hash_transaccion'] ?? null,
             ];
         }

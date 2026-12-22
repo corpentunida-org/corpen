@@ -487,7 +487,7 @@ Route::middleware(['auth', 'check.mantenimiento'])
 
 
         // ---------------------------------------------------
-        // 2. CONCILIACIÓN Y EXTRACTOS BANCARIOS
+        // 2. IDENTIFICACIÓN DE PAGOS Y EXTRACTOS BANCARIOS
         // ---------------------------------------------------
 
         // --- FLUJO DE IMPORTACIÓN ---
@@ -509,9 +509,9 @@ Route::middleware(['auth', 'check.mantenimiento'])
             ->name('extractos.confirmar-importacion');
 
 
-        // --- FLUJO DE CONCILIACIÓN ---
+        // --- FLUJO DE IDENTIFICACIÓN DE PAGOS ---
 
-        // Vista principal de la mesa de conciliación (Lado a Lado)
+        // Vista principal de identificación de pagos (Lado a Lado)
         Route::get('extractos/conciliacion', [ConExtractoTransaccionController::class, 'conciliacion'])
             ->name('extractos.conciliacion');
 
@@ -544,6 +544,8 @@ Route::middleware(['auth', 'check.mantenimiento'])
         // Acción de subir y previsualizar la base de datos (PASO 1)
         Route::post('subir-excel', [ExcelSyncController::class, 'subirExcel'])
             ->name('sincronizar.subir');
+        Route::post('validar-hashes', [ExcelSyncController::class, 'validarHashes'])
+            ->name('sincronizar.validar-hashes');
         // RUTA DE ESCAPE: Si recargan la página (F5) o expira el flujo, redirige al index con un mensaje amable
         Route::get('subir-excel', [ExcelSyncController::class, 'expirado']);
 
@@ -616,7 +618,7 @@ Route::middleware(['auth'])
 // ==========================================
 //   MÓDULO DE RECAUDO
 // ==========================================
-Route::middleware(['auth'])
+Route::middleware(['auth', 'check.mantenimiento'])
     ->prefix('recaudo')
     ->name('recaudo.')
     ->group(function () {

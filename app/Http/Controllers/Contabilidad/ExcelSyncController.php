@@ -3,13 +3,14 @@
 namespace App\Http\Controllers\Contabilidad;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\TransaccionesExport;
+use App\Imports\Contabilidad\TransaccionesPreviewImport;
 use App\Models\Contabilidad\ConExtractoTransaccion;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Maatwebsite\Excel\Facades\Excel;
 
 class ExcelSyncController extends Controller
 {
@@ -48,70 +49,36 @@ class ExcelSyncController extends Controller
         ]);
 
         $archivo = $request->file('archivo_excel');
-        $registrosPrevia = [];
-        
-        // Optimización O(1): Traemos los hashes existentes indexados por clave para máxima velocidad
-        $hashesExistentes = ConExtractoTransaccion::pluck('hash_transaccion')->toArray();
-        $hashesLookup = array_flip($hashesExistentes);
-        $hashesVistosEnArchivo = [];
 
         try {
-            $data = Excel::toArray(new class {}, $archivo)[0];
-            $isHeader = true;
+            $import = new TransaccionesPreviewImport;
+            Excel::import($import, $archivo);
+            $registrosPrevia = $import->records;
 
-            foreach ($data as $row) {
-                if ($isHeader) { 
-                    $isHeader = false; 
-                    continue; 
+            $hashesExistentes = [];
+            $hashesPendientes = [];
+
+            foreach ($registrosPrevia as $registro) {
+                $hashesPendientes[$registro['hash_transaccion']] = true;
+
+                if (count($hashesPendientes) === 20000) {
+                    $hashesExistentes += $this->buscarHashesEnBase(array_keys($hashesPendientes));
+                    $hashesPendientes = [];
                 }
-                
-                if (empty($row[0])) {
-                    continue; // Salta filas vacías o sin ID de transacción
-                }
-
-                $idTransaccion = $row[0];
-                $fechaRaw      = $row[1];
-                $cedula        = $row[2] ?? '';
-                $monto         = isset($row[3]) ? (float)$row[3] : 0;
-                $oficina       = $row[4] ?? null;
-                $idCuenta      = $row[5] ?? null;
-                $estado        = $row[6] ?? 'Pendiente';
-
-                // Conversión de Fecha Segura
-                if (is_numeric($fechaRaw)) {
-                    $dt = \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($fechaRaw);
-                } else {
-                    $dt = Carbon::parse($fechaRaw);
-                }
-                
-                $fechaFormateada = $dt->format('YmdHis');
-                $fechaVista      = $dt->format('Y-m-d\TH:i:s');
-
-                // Recalculamos el hash de control único
-                $hashCalculado = "{$idCuenta}-{$fechaFormateada}-{$monto}-{$cedula}";
-                
-                // Validación rápida de duplicados contra BD y contra el propio archivo
-                $esDuplicado = isset($hashesLookup[$hashCalculado]) || isset($hashesVistosEnArchivo[$hashCalculado]);
-
-                $registrosPrevia[] = [
-                    'id_transaccion'          => $idTransaccion,
-                    'fecha_movimiento'        => $fechaVista,
-                    'referencia_cedula'       => $cedula,
-                    'valor_ingreso'           => $monto,
-                    'referencia_oficina'      => $oficina,
-                    'id_con_cuentas_bancaria' => $idCuenta,
-                    'estado_conciliacion'     => $estado,
-                    'hash_transaccion'        => $hashCalculado,
-                    'es_duplicado'            => $esDuplicado
-                ];
-
-                $hashesVistosEnArchivo[$hashCalculado] = true;
             }
 
-            // Liberar memoria intermedia antes de renderizar la vista
-            unset($data);
-            unset($hashesVistosEnArchivo);
+            if ($hashesPendientes !== []) {
+                $hashesExistentes += $this->buscarHashesEnBase(array_keys($hashesPendientes));
+            }
 
+            foreach ($registrosPrevia as &$registro) {
+                if (isset($hashesExistentes[$registro['hash_transaccion']])) {
+                    $registro['es_duplicado'] = true;
+                }
+            }
+            unset($registro);
+
+            $hashesExistentes = array_keys($hashesExistentes);
         } catch (\Exception $e) {
             Log::error("Error leyendo Excel Sync Masivo: " . $e->getMessage());
             return redirect()->route('contabilidad.sincronizar.index')
@@ -119,6 +86,27 @@ class ExcelSyncController extends Controller
         }
 
         return view('contabilidad.extractos.sincronizar', compact('registrosPrevia', 'hashesExistentes'));
+    }
+
+    public function validarHashes(Request $request)
+    {
+        $validated = $request->validate([
+            'hashes' => 'required|array|max:500',
+            'hashes.*' => 'required|string|max:255',
+        ]);
+
+        return response()->json([
+            'hashes' => $this->buscarHashesEnBase(array_unique($validated['hashes'])),
+        ]);
+    }
+
+    private function buscarHashesEnBase(array $hashes): array
+    {
+        return ConExtractoTransaccion::query()
+            ->whereIn('hash_transaccion', $hashes)
+            ->pluck('hash_transaccion')
+            ->mapWithKeys(fn ($hash) => [$hash => true])
+            ->all();
     }
 
     /**
@@ -137,35 +125,49 @@ class ExcelSyncController extends Controller
                 ->withErrors('No se recibieron datos en el lote de sincronización.');
         }
 
-        // Lotes de 1000 para no agotar los buffers de enlace de MySQL/AWS
-        $lotes = array_chunk($datos, 1000);
-        unset($datos); // Liberamos la variable base inmediatamente de la memoria
-
         try {
-            DB::transaction(function () use ($lotes) {
-                foreach ($lotes as $lote) {
-                    $cleanLote = array_map(function($item) {
-                        return [
-                            'id_transaccion'          => $item['id_transaccion'],
-                            'fecha_movimiento'        => Carbon::parse($item['fecha_movimiento'])->format('Y-m-d H:i:s'),
-                            'referencia_cedula'       => $item['referencia_cedula'],
-                            'valor_ingreso'           => $item['valor_ingreso'],
-                            'referencia_oficina'      => $item['referencia_oficina'],
-                            'id_con_cuentas_bancaria' => $item['id_con_cuentas_bancaria'],
-                            'estado_conciliacion'     => $item['estado_conciliacion'],
-                            'hash_transaccion'        => $item['hash_transaccion'],
-                            'updated_at'              => now(),
-                            'created_at'              => now()
-                        ];
-                    }, $lote);
-
-                    ConExtractoTransaccion::upsert($cleanLote, ['id_transaccion'], [
-                        'fecha_movimiento', 'referencia_cedula', 'valor_ingreso', 
-                        'referencia_oficina', 'id_con_cuentas_bancaria', 
-                        'estado_conciliacion', 'hash_transaccion', 'updated_at'
-                    ]);
+            $guardarLote = static function (array $lote): void {
+                if ($lote === []) {
+                    return;
                 }
+
+                ConExtractoTransaccion::upsert($lote, ['id_transaccion'], [
+                    'fecha_movimiento', 'referencia_cedula', 'valor_ingreso',
+                    'referencia_oficina', 'id_con_cuentas_bancaria',
+                    'estado_conciliacion', 'hash_transaccion', 'updated_at',
+                ]);
+            };
+
+            DB::transaction(function () use (&$datos, $guardarLote) {
+                $lote = [];
+
+                foreach ($datos as $index => $item) {
+                    $timestamp = now();
+                    $lote[] = [
+                        'id_transaccion' => $item['id_transaccion'],
+                        'fecha_movimiento' => Carbon::parse($item['fecha_movimiento'])->format('Y-m-d H:i:s'),
+                        'referencia_cedula' => $item['referencia_cedula'],
+                        'valor_ingreso' => $item['valor_ingreso'],
+                        'referencia_oficina' => $item['referencia_oficina'],
+                        'id_con_cuentas_bancaria' => $item['id_con_cuentas_bancaria'],
+                        'estado_conciliacion' => $item['estado_conciliacion'],
+                        'hash_transaccion' => $item['hash_transaccion'],
+                        'updated_at' => $timestamp,
+                        'created_at' => $timestamp,
+                    ];
+
+                    unset($datos[$index]);
+
+                    if (count($lote) === 1000) {
+                        $guardarLote($lote);
+                        $lote = [];
+                    }
+                }
+
+                $guardarLote($lote);
             });
+
+            unset($datos);
 
             return redirect()->route('contabilidad.sincronizar.index')
                 ->with('success', 'La sincronización de la base de datos se ha completado correctamente.');

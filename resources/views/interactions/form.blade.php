@@ -1260,8 +1260,8 @@
                                 class="fas fa-search-dollar fs-5"></i></div>
                     </div>
                     <div>
-                        <h3 class="fw-bolder m-0 text-dark fs-5">Buscador Global de Conciliación</h3>
-                        <span class="text-muted fs-9">Cruza movimientos bancarios con pagos de cartera</span>
+                        <h3 class="fw-bolder m-0 text-dark fs-5">Identificación de pagos</h3>
+                        <span class="text-muted fs-9">Vincula movimientos bancarios con pagos de cartera</span>
                     </div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -2313,7 +2313,7 @@
                         if (modalInst) modalInst.hide();
                         formBancos.reset();
                         Swal.fire({
-                            title: '¡Conciliado!',
+                            title: '¡Pago identificado!',
                             text: data.message ||
                                 'La transacción se ha vinculado correctamente.',
                             icon: 'success',

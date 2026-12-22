@@ -19,7 +19,8 @@ class CarComprobantePagoController extends Controller
     public function index(Request $request)
     {
         // 1. Recibir parámetros de la URL
-        $periodo = $request->input('periodo', date('Y-m'));
+        $request->validate(['periodo' => ['nullable', 'date_format:Y-m']]);
+        $periodo = $request->input('periodo') ?: date('Y-m');
         $is_global = $request->has('is_global'); // Switch para buscar en todo el histórico
 
         // 2. Consulta base con Eager Loading Optimizado
@@ -40,7 +41,7 @@ class CarComprobantePagoController extends Controller
                   ->whereMonth('fecha_pago', $month);
         }
 
-        // 4. Filtro por estado (Pendiente, Conciliado, Rechazado)
+        // 4. Filtro por estado (Pendiente, Identificado, Rechazado)
         if ($request->filled('estado')) {
             $query->where('estado', $request->estado);
         }
@@ -66,14 +67,23 @@ class CarComprobantePagoController extends Controller
 
         // =========================================================================
         // 5.1 SECCIÓN DE CÁLCULO DE KPIs (Basado en la misma consulta filtrada)
-        // Usamos (clone $query) para no afectar la paginación posterior.
+        // Una sola agregación evita cuatro viajes separados a la base de datos.
         // =========================================================================
-        $kpiQuery = clone $query;
+        $kpis = (clone $query)
+            ->setEagerLoads([])
+            ->selectRaw(
+                'COUNT(*) AS total_registros,
+                COALESCE(SUM(monto_pagado), 0) AS monto_total,
+                COALESCE(SUM(CASE WHEN estado = ? THEN 1 ELSE 0 END), 0) AS total_pendientes,
+                COALESCE(SUM(CASE WHEN estado = ? THEN 1 ELSE 0 END), 0) AS total_conciliados',
+                ['pendiente', 'conciliado']
+            )
+            ->first();
 
-        $totalRegistros = $kpiQuery->count();
-        $montoTotal     = (clone $kpiQuery)->sum('monto_pagado');
-        $totalPendientes = (clone $kpiQuery)->where('estado', 'pendiente')->count();
-        $totalConciliados = (clone $kpiQuery)->where('estado', 'conciliado')->count();
+        $totalRegistros = (int) $kpis->total_registros;
+        $montoTotal = $kpis->monto_total;
+        $totalPendientes = (int) $kpis->total_pendientes;
+        $totalConciliados = (int) $kpis->total_conciliados;
 
         // 6. Paginación directa y ligera
         $comprobantes = $query->latest('id')->paginate(10)->withQueryString();

@@ -382,7 +382,7 @@
         <br><br><br><br><br><br><br>
 
         <div class="content" style="font-size: 8.5pt; color: #475569; margin-bottom: 5px; line-height: 1.4;">
-            <strong style="color: #b91c1c;">Requerimos amablemente su atención para regularizar esta situación.</strong> Este documento es un requerimiento formal sobre los saldos vencidos. Si usted ya realizó el pago, por favor haga caso omiso a esta comunicación o comuníquese con el área de cartera de CORPENTUNIDA para conciliar su saldo.
+            <strong style="color: #b91c1c;">Requerimos amablemente su atención para regularizar esta situación.</strong> Este documento es un requerimiento formal sobre los saldos vencidos. Si usted ya realizó el pago, por favor haga caso omiso a esta comunicación o comuníquese con el área de cartera de CORPENTUNIDA para verificar su saldo.
         </div>
 
         <!-- INICIO NUEVA NOTA DE ADVERTENCIA 12 CUOTAS -->

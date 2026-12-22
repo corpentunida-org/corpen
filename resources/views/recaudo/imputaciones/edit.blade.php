@@ -1,4 +1,5 @@
 <x-base-layout>
+    @include('partials.contabilidad-recaudo-sidebar')
     <div class="task-index-wrapper">
         <header class="index-header mb-5">
             <div class="header-titles">
@@ -78,11 +79,16 @@
                 <div class="row g-4 mt-1">
                     <div class="col-md-6">
                         <div class="form-group-corp">
-                            <label class="form-label-audit">Estado de Conciliación</label>
+                            <label class="form-label-audit">Estado de identificación de pagos</label>
                             <select name="estado_conciliacion" class="form-control-corp @error('estado_conciliacion') is-invalid @enderror" required>
                                 @foreach(['Pendiente', 'Conciliado_Auto', 'Conciliado_Manual', 'Anulado'] as $est)
                                     <option value="{{ $est }}" {{ old('estado_conciliacion', $recImputacionContable->estado_conciliacion) == $est ? 'selected' : '' }}>
-                                        {{ str_replace('_', ' ', $est) }}
+                                        {{ match ($est) {
+                                            'Pendiente' => 'Pendiente de identificar',
+                                            'Conciliado_Auto' => 'Identificado automáticamente',
+                                            'Conciliado_Manual' => 'Identificado manualmente',
+                                            default => $est,
+                                        } }}
                                     </option>
                                 @endforeach
                             </select>
@@ -102,7 +108,7 @@
                 <div class="form-actions mt-5 d-flex gap-3 justify-content-end">
                     <a href="{{ route('recaudo.imputaciones.index') }}" class="btn btn-light px-6 py-3">CANCELAR</a>
                     <button type="submit" class="btn-corporate-black px-6 py-3">
-                        <i class="fas fa-sync-alt me-2"></i> Actualizar Imputación
+                        <i class="fas fa-sync-alt me-2"></i> Gestión de Recaudo
                     </button>
                 </div>
             </form>

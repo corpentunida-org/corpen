@@ -9,7 +9,7 @@
                     </a>
                     <div>
                         <h3 class="fw-bolder m-0 text-dark fs-2">Registrar Comprobante</h3>
-                        <p class="text-muted m-0 fs-6">Sube el documento del pago para su posterior conciliación</p>
+                        <p class="text-muted m-0 fs-6">Sube el documento del pago para su posterior identificación</p>
                     </div>
                 </div>
 

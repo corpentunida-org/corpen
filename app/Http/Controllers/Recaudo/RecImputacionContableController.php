@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Recaudo;
 use App\Http\Controllers\Controller;
 use App\Models\Recaudo\RecImputacionContable;
 use App\Models\Contabilidad\ConExtractoTransaccion;
+use App\Models\Cartera\CarComprobantePago;
 use App\Models\Maestras\MaeTerceros;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -42,14 +43,37 @@ class RecImputacionContableController extends Controller
 
         // 3. Orden y Paginación
         $imputaciones = $query->orderBy('id_recibo', 'desc')->paginate(10);
+        $transaccionIds = $imputaciones->getCollection()
+            ->pluck('id_transaccion')
+            ->filter()
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->values();
+        $comprobantesPorTransaccion = [];
+
+        if ($transaccionIds->isNotEmpty()) {
+            $comprobantes = CarComprobantePago::with('obligacion')
+                ->linkedToTransactionIds($transaccionIds)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($comprobantes as $comprobante) {
+                foreach ($comprobante->id_transaccion_bancaria ?? [] as $transaccionId) {
+                    $transaccionId = (string) $transaccionId;
+                    if ($transaccionIds->contains($transaccionId)) {
+                        $comprobantesPorTransaccion[$transaccionId] ??= $comprobante;
+                    }
+                }
+            }
+        }
 
         // 4. Soporte para AJAX (Fragmento de la tabla para refresco rápido)
         if ($request->ajax()) {
-            return view('recaudo.imputaciones.index', compact('imputaciones'))
+            return view('recaudo.imputaciones.index', compact('imputaciones', 'comprobantesPorTransaccion'))
                 ->fragment('imputaciones-list');
         }
 
-        return view('recaudo.imputaciones.index', compact('imputaciones'));
+        return view('recaudo.imputaciones.index', compact('imputaciones', 'comprobantesPorTransaccion'));
     }
 
     /**

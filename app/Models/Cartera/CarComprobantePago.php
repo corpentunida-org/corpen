@@ -3,6 +3,7 @@
 namespace App\Models\Cartera;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use App\Models\Contabilidad\ConExtractoTransaccion;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Storage;
@@ -68,6 +69,28 @@ class CarComprobantePago extends Model
         'numero_cuota'            => 'integer',
         'id_transaccion_bancaria' => 'array', // Transforma el JSON de la BD a Array en PHP
     ];
+
+    public function scopeLinkedToTransactionIds(Builder $query, iterable $transactionIds): Builder
+    {
+        $transactionIds = collect($transactionIds)
+            ->filter(fn ($id) => $id !== null && $id !== '')
+            ->map(fn ($id) => (string) $id)
+            ->unique()
+            ->values();
+
+        if ($transactionIds->isEmpty()) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $query) use ($transactionIds) {
+            foreach ($transactionIds as $id) {
+                $query->orWhereJsonContains('id_transaccion_bancaria', $id);
+                if (ctype_digit($id)) {
+                    $query->orWhereJsonContains('id_transaccion_bancaria', (int) $id);
+                }
+            }
+        });
+    }
 
     /**
      * ACCESSOR: Obtiene la URL temporal del archivo alojado en AWS S3.
